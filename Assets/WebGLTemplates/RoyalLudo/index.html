@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <title>{{{ PRODUCT_NAME }}}</title>
+    <style>
+      html, body {
+        margin: 0; padding: 0; height: 100%; overflow: hidden;
+        /* Transparent so the host app shows through wherever the game doesn't
+           draw. The canvas only carries an alpha channel because Player
+           Settings has preserveFramebufferAlpha on, and the camera clears to
+           (0,0,0,0) — all three layers have to agree or the gap is painted. */
+        background: transparent;
+        font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      #unity-canvas { width: 100%; height: 100%; display: block; background: transparent; }
+
+      #loader {
+        position: absolute; z-index: 10; overflow: hidden;
+        display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+        background: #0b2a2c url("TemplateData/loading_bg.png") center / cover no-repeat;
+        border-radius: 22px 22px 0 0;
+        transition: opacity 0.4s ease;
+      }
+      #loader.hidden { opacity: 0; pointer-events: none; }
+      .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.55) 100%); }
+      .logo {
+        position: absolute; top: 18%; left: 50%; width: 62%; transform: translateX(-50%);
+        animation: float 2.6s ease-in-out infinite; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.45));
+      }
+      @keyframes float { 50% { transform: translateX(-50%) translateY(-8px); } }
+      .bar {
+        position: relative; width: 62%; height: 18px; border-radius: 10px; margin-bottom: 10px;
+        background: rgba(0, 0, 0, 0.45); border: 2px solid #b8862b; overflow: hidden;
+      }
+      .bar-fill {
+        height: 100%; width: 0%; border-radius: 8px;
+        background: linear-gradient(180deg, #ffe9a8 0%, #f3b53b 55%, #c47a12 100%);
+        transition: width 0.15s ease;
+      }
+      .pct {
+        position: relative; color: #fff4dc; font-size: 14px; font-weight: 700; letter-spacing: 1px;
+        margin-bottom: 9%; text-shadow: 0 2px 3px rgba(0,0,0,0.7);
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="unity-canvas" width={{{ WIDTH }}} height={{{ HEIGHT }}} tabindex="-1"></canvas>
+
+    <div id="loader">
+      <div class="shade"></div>
+      <img class="logo" src="TemplateData/logo.png" alt="Royal Ludo" />
+      <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+      <div class="pct" id="pct">Loading… 0%</div>
+    </div>
+
+    <script>
+      var canvas  = document.querySelector("#unity-canvas");
+      var loader  = document.querySelector("#loader");
+      var barFill = document.querySelector("#bar-fill");
+      var pct     = document.querySelector("#pct");
+
+      if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
+        var meta = document.createElement("meta");
+        meta.name = "viewport";
+        meta.content =
+          "width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes";
+        document.getElementsByTagName("head")[0].appendChild(meta);
+      }
+
+      // Size the canvas to the GAME's aspect, not the viewport's.
+      //
+      // The whole game lives in one bottom-anchored 1080x1440 element. Stretch
+      // the canvas to the full viewport and any surplus height lands above that
+      // element as empty space, which the camera then paints — the "band". No
+      // clear colour fixes it, because the band is real canvas.
+      //
+      // So the canvas takes only the height the game needs and sits at the
+      // BOTTOM (the game is bottom-anchored, and the sheet's bottom edge is
+      // where the player expects the controls). Whatever is left above is page,
+      // which is transparent, so the host app shows through it. On a viewport
+      // too SHORT for the aspect the width shrinks instead, letterboxing at the
+      // sides rather than cropping the board.
+      var GAME_ASPECT = 1440 / 1080;   // height / width of the game's stage
+      // One geometry, applied to BOTH the canvas and the loading screen.
+      //
+      // The loader used to fill the viewport. Now that the canvas is only as
+      // tall as the game needs, a full-bleed loader is a different size from the
+      // game it hands over to: at an 80% sheet the loading art covered 80% and
+      // then the game appeared smaller, so the sheet visibly changed shape
+      // mid-launch. Sizing both from this one function makes that impossible —
+      // there is no second place to keep in sync.
+      function sizeCanvas() {
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+        var w = Math.min(vw, vh / GAME_ASPECT);
+        var h = w * GAME_ASPECT;
+        var left = (vw - w) / 2;
+        var top = vh - h;                    // bottom-aligned
+        [canvas, loader].forEach(function (el) {
+          if (!el) return;
+          el.style.position = "absolute";
+          el.style.left = left + "px";
+          el.style.top = top + "px";
+          el.style.width = w + "px";
+          el.style.height = h + "px";
+        });
+      }
+      sizeCanvas();
+      window.addEventListener("resize", sizeCanvas);
+      window.addEventListener("orientationchange", sizeCanvas);
+
+      var config = {
+        dataUrl:            "Build/{{{ DATA_FILENAME }}}",
+        frameworkUrl:       "Build/{{{ FRAMEWORK_FILENAME }}}",
+        codeUrl:            "Build/{{{ CODE_FILENAME }}}",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName:        "{{{ COMPANY_NAME }}}",
+        productName:        "{{{ PRODUCT_NAME }}}",
+        productVersion:     "{{{ PRODUCT_VERSION }}}",
+      };
+
+      // Force an alpha channel on the WebGL canvas.
+      //
+      // Unity's framework creates the context with `alpha:false` hardcoded, so
+      // the canvas composites as opaque no matter what the camera clears to.
+      // It does accept an override — but only through `Module`, and the loader
+      // copies just its own known config keys, so passing
+      // `webglContextAttributes` in the config object is silently dropped
+      // (verified in the built loader: there is no generic merge loop).
+      //
+      // Patching getContext is the one hook that cannot be bypassed: Unity has
+      // to come through it to create the context. premultipliedAlpha stays off
+      // or the transparent edges darken.
+      (function () {
+        var original = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+          if (type === "webgl" || type === "webgl2") {
+            attrs = Object.assign({}, attrs || {}, {
+              alpha: true,
+              premultipliedAlpha: false,
+            });
+          }
+          return original.call(this, type, attrs);
+        };
+      })();
+
+      var script = document.createElement("script");
+      script.src = "Build/{{{ LOADER_FILENAME }}}";
+      script.onload = function () {
+        createUnityInstance(canvas, config, function (progress) {
+          var p = Math.round(progress * 100);
+          barFill.style.width = p + "%";
+          pct.textContent = "Loading… " + p + "%";
+        })
+          .then(function () {
+            // Game ready — fade the loader out, then remove it.
+            loader.classList.add("hidden");
+            setTimeout(function () { loader.style.display = "none"; }, 400);
+          })
+          .catch(function (message) {
+            pct.textContent = "Failed to load. Please retry.";
+            console.error(message);
+          });
+      };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>

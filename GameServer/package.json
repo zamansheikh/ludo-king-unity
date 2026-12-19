@@ -1,0 +1,17 @@
+{
+  "name": "royal-ludo-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Realtime match server and dev API for Royal Ludo.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test/engine.test.js && node test/match.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
