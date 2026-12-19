@@ -65,6 +65,8 @@ namespace RoyalLudo.UI
         [SerializeField, Range(0f, 1f)] private float gradientStart = 0.34f;
         [Tooltip("Optional extra stops: when set, these colours run top to bottom, evenly spaced, instead of Top/Bottom.")]
         [SerializeField] private Color[] stops = new Color[0];
+        /// <summary>Where each stop sits, 0 (top) to 1 (bottom). Empty means evenly spaced.</summary>
+        [SerializeField] private float[] stopPositions = new float[0];
 
         [SerializeField] private float radius = 40f;
         [SerializeField] private Color strokeColor = Theme.Hex("F5C542");
@@ -191,18 +193,33 @@ namespace RoyalLudo.UI
             _ => (Theme.Hex("0E4D4F"), Theme.Hex("063337"), 0.34f),
         };
 
+        /// <summary>Stop positions shared by every 4-stop Figma game preset.</summary>
+        private static readonly float[] GameStopPositions = { 0f, 0.12f, 0.90f, 1f };
+
         private void ApplyStyle()
         {
             if (style == FrameStyle.Custom) return;
             var multi = Stops(style);
             if (multi != null)
             {
+                // Figma game frames: no inner highlight, a light soft drop shadow.
                 stops = multi;
+                stopPositions = GameStopPositions;
                 top = multi[0];
                 bottom = multi[multi.Length - 1];
+                highlight = false;
+                shadowColor = new Color(0f, 0f, 0f, 0.34f);
+                shadowOffset = new Vector2(0f, -6f);
+                shadowSoftness = 7f;
                 return;
             }
+            // Figma lobby frames: white inner shadow on top, dark tight drop shadow.
             stops = new Color[0];
+            stopPositions = new float[0];
+            highlight = true;
+            shadowColor = new Color(0f, 0.086f, 0.082f, 0.88f);
+            shadowOffset = new Vector2(0f, -8f);
+            shadowSoftness = 4f;
             var c = Colors(style);
             top = c.top;
             bottom = c.bottom;
@@ -220,6 +237,16 @@ namespace RoyalLudo.UI
         private Color GradientAt(float t)
         {
             // t: 0 at the top edge, 1 at the bottom edge.
+            if (stops != null && stops.Length > 1 && stopPositions != null && stopPositions.Length == stops.Length)
+            {
+                t = Mathf.Clamp01(t);
+                for (var k = 0; k < stops.Length - 1; k++)
+                {
+                    if (t > stopPositions[k + 1] && k < stops.Length - 2) continue;
+                    var span = Mathf.Max(0.0001f, stopPositions[k + 1] - stopPositions[k]);
+                    return Color.Lerp(stops[k], stops[k + 1], (t - stopPositions[k]) / span);
+                }
+            }
             if (stops != null && stops.Length > 1)
             {
                 var f = Mathf.Clamp01(t) * (stops.Length - 1);
@@ -280,8 +307,14 @@ namespace RoyalLudo.UI
 
             if (highlight)
             {
-                BuildOutline(inset, ir, -9f);
-                BandByNormal(vh, fillEdge, Outline, fillNormals, new Color(1f, 1f, 1f, 0.43f), tint, true);
+                // Figma inner shadow (white 43%, y 5, blur 6): a thin glow from the outer edge,
+                // over the stroke, gone about 9 px in. Alpha is lower than Figma's because the
+                // project blends in linear space, which brightens white over dark colours.
+                BuildOutline(rect, r, 0f);
+                var outerEdge = new List<Vector2>(Outline);
+                var outerNormals = new List<Vector2>(Normals);
+                BuildOutline(rect, r, -9f);
+                BandByNormal(vh, outerEdge, Outline, outerNormals, new Color(1f, 1f, 1f, 0.18f), tint, true);
             }
         }
 
@@ -398,7 +431,10 @@ namespace RoyalLudo.UI
             ys.Add(frame.yMax - gradientStart * frame.height);
             if (stops != null && stops.Length > 2)
                 for (var k = 1; k < stops.Length - 1; k++)
-                    ys.Add(frame.yMax - frame.height * k / (stops.Length - 1f));
+                {
+                    var pos = stopPositions != null && stopPositions.Length == stops.Length ? stopPositions[k] : k / (stops.Length - 1f);
+                    ys.Add(frame.yMax - frame.height * pos);
+                }
             ys.Sort();
 
             float HalfWidthAt(float y)
