@@ -40,13 +40,15 @@ class Match {
     this.botLevel = botLevel;
     const colors = seatsFor(players, variant);
     this.game = new LudoGame(variant, colors);
+    const taken = members.map((m) => m.name);
     this.seats = colors.map((color, i) => {
       const m = members[i];
       if (m) {
-        return { color, id: m.id, name: m.name, avatar: m.avatar, frame: m.frame, client: m.client, human: true, bot: false, missed: 0, connected: true };
+        return { color, id: m.id, name: m.name, avatar: m.avatar, frame: m.frame, level: m.level || 1, winRate: m.winRate || 0, client: m.client, human: true, bot: false, missed: 0, connected: true };
       }
-      const n = names.pick();
-      return { color, id: `bot-${this.id}-${color}`, name: n.name, avatar: n.avatar, frame: n.frame, client: null, human: false, bot: true, missed: 0, connected: false };
+      const n = names.pick(taken);
+      taken.push(n.name);
+      return { color, id: `bot-${this.id}-${color}`, name: n.name, avatar: n.avatar, frame: n.frame, level: 0, winRate: 0, client: null, human: false, bot: true, missed: 0, connected: false };
     });
     this.pot = fee * this.seats.length;
     this.prize = Math.round(prizeTable(variant, this.seats.length)[0] * fee);
@@ -62,7 +64,7 @@ class Match {
   seatByColor(color) { return this.seats.find((s) => s.color === color); }
 
   publicSeats() {
-    return this.seats.map((s) => ({ color: s.color, id: s.id, name: s.name, avatar: s.avatar, frame: s.frame, bot: !s.human }));
+    return this.seats.map((s) => ({ color: s.color, id: s.id, name: s.name, avatar: s.avatar, frame: s.frame, level: s.level, winRate: s.winRate, bot: !s.human }));
   }
 
   broadcast(msg) {

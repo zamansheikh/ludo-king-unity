@@ -27,12 +27,18 @@ namespace RoyalLudo.Game
         private readonly Text _status;
         private readonly Image[] _pips = new Image[4];
         private readonly RectTransform _badge;
+        private readonly bool _top;
+        private readonly bool _isBot;
+        private readonly string _nameOnly;
+        private readonly string _nameAndLevel;
+        private readonly Sprite _face;
         private bool _active;
         private float _glowTime;
 
         public PlayerPlate(Transform parent, SeatSetup seat, string diceSkin, bool top, float x, float y, string level, bool showDice)
         {
             Color = seat.Color;
+            _top = top;
             const float w = 420f;
             var h = top ? 84f : 156f;
             Root = Ui.Node(parent, "Plate_" + seat.Color).Place(x, y, w, h);
@@ -44,6 +50,7 @@ namespace RoyalLudo.Game
             var sprite = seat.Kind == SeatKind.Bot
                 ? Sprites.Get("Art/Avatars/bot_" + seat.BotLevel.ToString().ToLowerInvariant())
                 : Sprites.Avatar(seat.Avatar);
+            _face = sprite;
             AvatarRoot = Ui.SeatAvatar(Root, seat.Color, sprite).Place(4, ay, avatarSize, avatarSize);
             AvatarRoot.Find("Ring").GetComponent<RoyalFrame>().StrokeWidth = top ? 3.5f : 6f;
 
@@ -58,18 +65,20 @@ namespace RoyalLudo.Game
             _badge = Ui.Node(Root, "BotBadge").Place(29, ay + avatarSize - 26f, 54, 28);
             Ui.Frame(_badge, Theme.Hex("80309E"), Theme.Hex("80309E"), 12f, "Bg", 2f).Stretch();
             Ui.Label(_badge, "BOT", 18, Theme.Ivory, true, TextAnchor.MiddleCenter, "Text").Stretch();
-            _badge.gameObject.SetActive(seat.Kind == SeatKind.Bot || seat.IsServerBot);
+            _isBot = seat.Kind == SeatKind.Bot || seat.IsServerBot;
+            _badge.gameObject.SetActive(_isBot);
 
             var textX = avatarSize + 8f;
-            var label = string.IsNullOrEmpty(level) ? seat.Name : seat.Name + "  " + level;
-            _name = Ui.Label(Root, label, 30, Theme.Ivory, false, TextAnchor.MiddleLeft, "Name");
+            _nameOnly = seat.Name;
+            _nameAndLevel = string.IsNullOrEmpty(level) ? seat.Name : seat.Name + "  " + level;
+            _name = Ui.Label(Root, _nameAndLevel, 30, Theme.Ivory, false, TextAnchor.MiddleLeft, "Name");
             _name.Place(textX, top ? 1f : 8f, top ? 202f : 264f, top ? 42f : 80f);
             _name.resizeTextForBestFit = true;
             _name.resizeTextMinSize = 18;
             _name.resizeTextMaxSize = 30;
 
-            _status = Ui.Label(Root, "", 22, Theme.GoldLight, false, TextAnchor.MiddleLeft, "Status");
-            _status.Place(textX, top ? 40f : 62f, 220f, 28f);
+            _status = Ui.Label(Root, "", top ? 22 : 28, top ? Theme.GoldLight : Theme.Ivory, false, TextAnchor.MiddleLeft, "Status");
+            _status.Place(textX, top ? 40f : 56f, 220f, 32f);
             _status.horizontalOverflow = HorizontalWrapMode.Overflow;
 
             var pipY = top ? 50f : 96f;
@@ -87,12 +96,27 @@ namespace RoyalLudo.Game
 
         public void SetStatus(string text)
         {
+            var shown = !string.IsNullOrEmpty(text);
             _status.text = text;
-            _status.gameObject.SetActive(!string.IsNullOrEmpty(text));
-            foreach (var p in _pips) p.gameObject.SetActive(string.IsNullOrEmpty(text));
+            _status.gameObject.SetActive(shown);
+            // The bottom plates have room for a line between the name and the pips (Figma 5.1).
+            if (_top)
+            {
+                foreach (var p in _pips) p.gameObject.SetActive(!shown);
+                return;
+            }
+            foreach (var p in _pips) p.gameObject.SetActive(true);
+            _name.text = shown ? _nameOnly : _nameAndLevel;
+            _name.rectTransform.anchoredPosition = new Vector2(_name.rectTransform.anchoredPosition.x, shown ? -32f : -48f);
         }
 
-        public void SetBot(bool bot) => _badge.gameObject.SetActive(bot);
+        /// <summary>A bot covers for a person who dropped out: robot face and a faded plate (Figma 7.4).</summary>
+        public void SetTakenOver(bool taken)
+        {
+            AvatarRoot.Find("Picture/Mask/Picture").GetComponent<Image>().sprite = taken ? Sprites.Get("Art/Avatars/bot_medium") : _face;
+            _badge.gameObject.SetActive(taken || _isBot);
+            Root.gameObject.GetOrAdd<CanvasGroup>().alpha = taken ? 0.6f : 1f;
+        }
 
         public void SetPawnsHome(int count, int needed)
         {

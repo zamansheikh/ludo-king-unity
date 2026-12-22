@@ -42,7 +42,7 @@ The output goes to `Builds/WebGL`. The server serves it at `/royal_ludo/`.
 cd GameServer
 npm install
 npm start            # http://localhost:5002/royal_ludo/
-npm test             # rules, match, rejoin, leaderboard and online tests
+npm test             # rules, match, rejoin, leaderboard, friends and online tests
 ```
 
 Environment variables are listed in the [README](../README.md#4-deploy-the-server).
@@ -55,6 +55,7 @@ Environment variables are listed in the [README](../README.md#4-deploy-the-serve
 | `api` | REST base URL. | `<page origin>/api/v1` |
 | `ws` | WebSocket URL. | `ws(s)://<page origin>/ws` |
 | `host` | Any value marks the game as embedded even without a token. | none |
+| `country` | The player's two-letter country code, for the Country leaderboard. | none |
 
 The token is refreshed every 10 minutes with `POST {api}/games/session/extend`
 (`Authorization: Bearer <token>`); `data.token` (or a top-level `token`) in the response replaces it.
@@ -79,15 +80,20 @@ Clipboard copy and vibration are handled inside the page (`navigator.clipboard`,
 
 JSON over one WebSocket. Every message has a `t` field.
 
-**Client → server:** `hello` (token or device id, name, avatar, frame, coins), `queue`
+**Client → server:** `hello` (token or device id, name, avatar, frame, level, country, coins; may be sent again to update them), `queue`
 (`variant`: classic | quick | team, `players`, `fee`), `cancel`, `createRoom`, `joinRoom`
 (`code`), `startRoom`, `leaveRoom`, `roll`, `move` (`pawn`), `emote` (`id`), `leave`, `back`
-(take the seat back from a bot), `ping`.
+(take the seat back from a bot), `ping`. Friends: `friends` (ask for the list), `searchPlayers` (`text`),
+`addFriend`, `removeFriend`, `inviteFriend` and `report` (each with the player's `id`).
 
 **Server → client:** `welcome` (`inMatch` when a match is still running), `queued`, `cancelled`, `room`, `matchStart` (seats, your
 colour, fee, pot, winner's `prize`, `room` for friends rooms, `resumed` when rejoining, full state), `turn`, `rolled`, `moved`
 (path, captures), `missed`, `seat` (a seat handed to a bot or back), `left`, `emote`,
-`gameOver` (ranking, rewards, balance), `error` (`bad_token` when the session is not valid), `pong`.
+`gameOver` (ranking, rewards, balance), `error` (`bad_token` when the session is not valid), `pong`. Friends: `friends` and
+`found` (people with `status` online, playing, offline, request, sent or suggested), `friendRequest`, `requestSent`,
+`friendAdded`, `invite` (`code`, `name`), `inviteSent`, `reported`.
+
+The client stays connected in the lobby so that friends see the player online and invites arrive.
 
 The server is authoritative: it rolls the dice, validates moves, runs a 15 s turn
 timer, and hands a seat to a bot after three missed turns until the player sends `back`,
@@ -96,7 +102,7 @@ server's `rolled` and `moved` events through the same `LudoGame` engine, so the
 board always matches the server. Reconnecting with the same token or device id resumes the
 match from the `matchStart` snapshot.
 
-Entry fees are limited to 0, 100, 250, 500, 1000, 2500, 5000 and 10000. Prize multipliers of
+Entry fees are limited to 0, 100, 250, 500, 1000, 2000, 2500, 5000 and 10000. Prize multipliers of
 the entry fee: 2 players 1.8× to the winner; 3 players 2.0× / 0.7×; 4 players 2.6× / 0.9×;
 Team 1.8× to each winner. Players who quit get no prize and rank below everyone who stayed;
 the first to quit is last. In Team, a bot plays on for the partner; when both have quit, the other

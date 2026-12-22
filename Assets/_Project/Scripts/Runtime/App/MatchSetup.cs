@@ -28,6 +28,11 @@ namespace RoyalLudo.App
         public PlayerColor Color;
         public SeatKind Kind;
         public string Name;
+        /// <summary>The server's player id; empty in games on this device.</summary>
+        public string Id = "";
+        /// <summary>0 when unknown (bots, guests on this device).</summary>
+        public int Level;
+        public int WinRate;
         public int Avatar = 1;
         public string Frame = "frame_gold";
         public BotLevel BotLevel = BotLevel.Medium;
@@ -78,6 +83,9 @@ namespace RoyalLudo.App
                     Color = (PlayerColor)s.color,
                     Kind = s.color == start.you ? SeatKind.LocalHuman : SeatKind.Remote,
                     Name = s.name,
+                    Id = s.id,
+                    Level = s.color == start.you ? Profile.Level : s.level,
+                    WinRate = s.winRate,
                     Avatar = s.avatar,
                     Frame = string.IsNullOrEmpty(s.frame) ? "frame_gold" : s.frame,
                     IsServerBot = s.bot,

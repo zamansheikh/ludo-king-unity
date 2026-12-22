@@ -73,7 +73,7 @@ namespace RoyalLudo.Net
                 req.downloadHandler = new DownloadHandlerBuffer();
                 req.uploadHandler = new UploadHandlerRaw(new byte[0]);
                 Authorize(req);
-                yield return req.SendWebRequest();
+                yield return Send(req);
                 if (req.result != UnityWebRequest.Result.Success) continue;
                 ExtendResponse res = null;
                 try { res = JsonUtility.FromJson<ExtendResponse>(req.downloadHandler.text); }
@@ -82,16 +82,16 @@ namespace RoyalLudo.Net
             }
         }
 
-        /// <summary><paramref name="period"/> is daily, weekly or all. Hands back null when the server can't be reached.</summary>
-        public void GetLeaderboard(string period, Action<LeaderboardResponse> done) => StartCoroutine(GetLeaderboardRoutine(period, done));
+        /// <summary>Period: daily, weekly or all. Scope: friends, country or global. Hands back null when the server can't be reached.</summary>
+        public void GetLeaderboard(string period, string scope, Action<LeaderboardResponse> done) => StartCoroutine(GetLeaderboardRoutine(period, scope, done));
 
-        private IEnumerator GetLeaderboardRoutine(string period, Action<LeaderboardResponse> done)
+        private IEnumerator GetLeaderboardRoutine(string period, string scope, Action<LeaderboardResponse> done)
         {
-            using var req = UnityWebRequest.Get(WebBridge.ApiBase + "/ludo/leaderboard?period=" + period);
+            using var req = UnityWebRequest.Get(WebBridge.ApiBase + "/ludo/leaderboard?period=" + period + "&scope=" + scope);
             req.timeout = 6;
             Authorize(req);
             if (!WebBridge.HasSession) req.SetRequestHeader("X-Device-Id", Profile.Data.deviceId);
-            yield return req.SendWebRequest();
+            yield return Send(req);
             if (req.result != UnityWebRequest.Result.Success)
             {
                 done?.Invoke(null);
@@ -101,6 +101,20 @@ namespace RoyalLudo.Net
             try { res = JsonUtility.FromJson<LeaderboardResponse>(req.downloadHandler.text); }
             catch { /* malformed */ }
             done?.Invoke(res);
+        }
+
+        /// <summary>
+        /// Sends a request; one that Unity refuses to send (plain http to another machine is
+        /// blocked by the player settings) counts as failed instead of ending the coroutine.
+        /// </summary>
+        private static AsyncOperation Send(UnityWebRequest req)
+        {
+            try { return req.SendWebRequest(); }
+            catch (InvalidOperationException e)
+            {
+                Debug.LogWarning($"[Api] {req.url}: {e.Message}");
+                return null;
+            }
         }
 
         private static void Authorize(UnityWebRequest req)

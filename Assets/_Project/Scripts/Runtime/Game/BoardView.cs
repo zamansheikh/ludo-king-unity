@@ -19,6 +19,9 @@ namespace RoyalLudo.Game
         public const float BoardSize = 990f;
         public const float Cell = 66f;
         private const float Half = BoardSize / 2f;
+        // Pawns waiting in their yard are drawn larger than on the track (Figma 5.1).
+        private const float YardScale = 1.38f;
+        private static readonly Vector2 YardOffset = new Vector2(0f, -16f);
 
         private static readonly Vector2[] YardOrigins = { new Vector2(0, 9), new Vector2(0, 0), new Vector2(9, 0), new Vector2(9, 9) };
         private static readonly Vector2[] YardSlots = { new Vector2(1.64f, 1.64f), new Vector2(4.36f, 1.64f), new Vector2(1.64f, 4.36f), new Vector2(4.36f, 4.36f) };
@@ -132,7 +135,14 @@ namespace RoyalLudo.Game
                 for (var i = 0; i < n; i++)
                 {
                     var v = kv.Value[i];
-                    var finished = _game.GetStep(v.Color, v.Index) >= LudoRules.FinishStep;
+                    var step = _game.GetStep(v.Color, v.Index);
+                    var finished = step >= LudoRules.FinishStep;
+                    if (step < 0)
+                    {
+                        v.SetRest(kv.Key, YardOffset, YardScale, animate);
+                        v.Root.SetAsLastSibling();
+                        continue;
+                    }
                     var scale = finished ? 0.62f : n > 1 ? 0.8f : 1f;
                     var offset = n > 1 && !finished ? new Vector2((i - (n - 1) / 2f) * 20f, 0f) : Vector2.zero;
                     v.SetRest(kv.Key, offset, scale, animate);

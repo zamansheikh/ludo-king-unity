@@ -15,9 +15,10 @@ const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const { WebSocketServer } = require('ws');
-const { Wallet, PERIODS } = require('./wallet');
+const { Wallet, PERIODS, SCOPES } = require('./wallet');
 const identity = require('./identity');
 const { Lobby, ALLOWED_FEES } = require('./lobby');
+const { Friends } = require('./friends');
 
 const PORT = Number(process.env.PORT || 5002);
 const GAME_KEY = process.env.GAME_KEY || 'royal_ludo';
@@ -28,6 +29,8 @@ const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, '..', 'data', 'p
 
 const wallet = new Wallet(DATA_FILE === 'off' ? '' : path.resolve(DATA_FILE));
 const lobby = new Lobby(wallet);
+const friends = new Friends(wallet, lobby, wallet.file ? path.join(path.dirname(wallet.file), 'reports.jsonl') : '');
+lobby.onStart = (ids) => friends.playedTogether(ids);
 
 const app = express();
 app.use(cors());
@@ -57,16 +60,18 @@ app.get('/api/v1/ludo/config', (_req, res) => {
   res.json({ gameKey: GAME_KEY, fees: ALLOWED_FEES, turnSeconds: 15 });
 });
 
-// ?period=daily | weekly | all. The viewer is recognised by the session token, or
+// ?period=daily | weekly | all, ?scope=global | friends | country. The viewer is recognised by the session token, or
 // by X-Device-Id for guests, to mark their own row.
 app.get('/api/v1/ludo/leaderboard', (req, res) => {
   const period = String(req.query.period || 'all');
   if (!PERIODS.includes(period)) return res.status(400).json({ error: `period must be one of ${PERIODS.join(', ')}` });
+  const scope = String(req.query.scope || 'global');
+  if (!SCOPES.includes(scope)) return res.status(400).json({ error: `scope must be one of ${SCOPES.join(', ')}` });
   const token = (req.headers.authorization || '').replace(/^Bearer /, '');
   const device = req.headers['x-device-id'];
   const viewer = token ? identity.idFromToken(token) : device ? identity.idFromDevice(device) : '';
   res.set('Cache-Control', 'no-store');
-  res.json(wallet.leaderboard(period, viewer || ''));
+  res.json(wallet.leaderboard(period, viewer || '', 50, scope));
 });
 
 // Sliding session: the launch token is short-lived, so the game swaps it for
@@ -83,10 +88,10 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 wss.on('connection', (socket) => {
   const client = {
-    id: null, name: 'Player', avatar: 1, frame: 'frame_gold', match: null, queueKey: null, roomCode: null,
+    id: null, name: 'Player', avatar: 1, level: 1, frame: 'frame_gold', match: null, queueKey: null, roomCode: null,
     sendRaw(text) { if (socket.readyState === 1) socket.send(text); },
     send(msg) { this.sendRaw(JSON.stringify(msg)); },
-    error(code, message) { this.send({ t: 'error', code, message }); },
+    error(code, message, extra) { this.send({ t: 'error', code, message, ...extra }); },
   };
   socket.isAlive = true;
   socket.on('pong', () => { socket.isAlive = true; });
@@ -100,13 +105,17 @@ wss.on('connection', (socket) => {
       const token = String(msg.token || '');
       const id = token ? identity.idFromToken(token) : identity.idFromDevice(msg.deviceId);
       if (!id) return client.error('bad_token', 'Your session has ended. Please reopen the game.');
+      if (client.id && client.id !== id) friends.disconnected(client);
       client.id = id;
+      friends.connected(client);
       client.name = String(msg.name || 'Player').slice(0, 18);
       client.avatar = Math.max(1, Math.min(24, Number(msg.avatar) || 1));
+      client.level = Math.max(1, Math.min(999, Math.floor(Number(msg.level)) || 1));
+      const country = /^[A-Za-z]{2}$/.test(msg.country || '') ? msg.country.toUpperCase() : '';
       client.frame = String(msg.frame || 'frame_gold').slice(0, 24);
       // Without a host backend the client's own balance is trusted (dev only).
       if (!token) wallet.seed(client.id, Number(msg.coins));
-      const p = wallet.describe(client.id, client.name, client.avatar);
+      const p = wallet.describe(client.id, client.name, client.avatar, client.level, country);
       const existing = lobby.findSeat(client.id);
       client.send({ t: 'welcome', playerId: client.id, coins: p.coins, gems: p.gems, inMatch: !!existing });
       if (existing) existing.match.reattach(existing.seat, client);
@@ -123,6 +132,12 @@ wss.on('connection', (socket) => {
       case 'startRoom': lobby.startRoom(client); break;
       case 'leaveRoom': lobby.leaveRoom(client); break;
       case 'kickGuest': lobby.kickGuest(client, msg); break;
+      case 'friends': friends.sendList(client); break;
+      case 'searchPlayers': friends.search(client, msg.text); break;
+      case 'addFriend': friends.add(client, msg.id); break;
+      case 'removeFriend': friends.remove(client, msg.id); break;
+      case 'inviteFriend': friends.invite(client, msg.id); break;
+      case 'report': friends.report(client, msg.id); break;
       case 'roll': case 'move': case 'emote': case 'leave': case 'back':
         if (client.match) client.match.handle(client, msg);
         break;
@@ -130,7 +145,10 @@ wss.on('connection', (socket) => {
     }
   });
 
-  socket.on('close', () => lobby.disconnected(client));
+  socket.on('close', () => {
+    friends.disconnected(client);
+    lobby.disconnected(client);
+  });
 });
 
 // Drop dead sockets so their seats go to bots.

@@ -7,8 +7,10 @@ const NAMES = [
 ];
 const FRAMES = ['frame_gold', 'frame_ruby', 'frame_emerald', 'frame_sapphire', 'frame_amethyst', 'frame_ivory'];
 
-function pick() {
-  const name = NAMES[Math.floor(Math.random() * NAMES.length)];
+/** @param taken names already at the table, so no two seats share one. */
+function pick(taken = []) {
+  const free = NAMES.filter((n) => !taken.includes(n));
+  const name = free[Math.floor(Math.random() * free.length)];
   const avatar = 1 + Math.floor(Math.random() * 24);
   const frame = FRAMES[Math.floor(Math.random() * FRAMES.length)];
   return { name, avatar, frame };

@@ -39,6 +39,7 @@ namespace RoyalLudo.UI.Screens
         private int _leftCount;
         private Image _rollDim;
         private Image _soundIcon;
+        private static bool _musicWasOn = true;
         private Text _teamProgress;
         private RectTransform _teamFill;
         private PlayerColor? _lastHuman;
@@ -66,7 +67,7 @@ namespace RoyalLudo.UI.Screens
 
         public override void Build()
         {
-            var bg = Ui.Art(Root, Catalog.BackgroundFor(Profile.Data.board, false), "Background").Stretch();
+            var bg = Ui.Art(Root, Catalog.BackgroundFor(Profile.Data.theme, false), "Background").Stretch();
             bg.preserveAspect = false;
             Ui.Rounded(Root, Theme.Ivory, true, "Handle").Place(480, 24, 120, 12);
 
@@ -119,28 +120,29 @@ namespace RoyalLudo.UI.Screens
             }
             else
             {
-                var text = _setup.Prize > 0 ? "Prize: " + _setup.Prize.ToString("N0") : _setup.Mode switch
+                var text = _setup.Variant == GameVariant.Quick ? "Quick Ludo · First to 2" : _setup.Prize > 0 ? "Prize: " + _setup.Prize.ToString("N0") : _setup.Mode switch
                 {
-                    MatchMode.VsComputer => "Vs Computer",
+                    MatchMode.VsComputer => "Vs Computer · " + _setup.Seats.First(s => s.Kind == SeatKind.Bot).BotLevel,
                     MatchMode.Local => "Local Game",
                     MatchMode.Friends => "Friends Room",
-                    _ => _setup.Variant == GameVariant.Quick ? "Quick Ludo" : "Classic Ludo",
+                    _ => "Classic Ludo",
                 };
                 var plate = Ui.Frame(Root, FrameStyle.GameTeal, 30f, "Prize").Place(293, 72, 494, 80);
-                Ui.Label(plate.transform, text, 40, Theme.Ivory, true, TextAnchor.MiddleCenter, "Text").Stretch();
+                Ui.Label(plate.transform, text, 40, Theme.Ivory, true, TextAnchor.MiddleCenter, "Text").Stretch(10f).Shrink(28);
             }
             _soundIcon = Ui.Image(Root, Sprites.Icon(Profile.Data.sound ? "sound_on" : "sound_off"), null, "Sound").Place(858, 72, 80, 80);
             _soundIcon.Tappable(() =>
             {
-                Profile.Data.sound = !Profile.Data.sound;
-                Profile.Data.music = Profile.Data.sound;
+                // Silences everything; music only comes back if it was on before.
+                var on = !Profile.Data.sound;
+                if (!on) _musicWasOn = Profile.Data.music;
+                Profile.Data.sound = on;
+                Profile.Data.music = on && _musicWasOn;
                 Profile.Save();
-
                 _soundIcon.sprite = Sprites.Icon(Profile.Data.sound ? "sound_on" : "sound_off");
             });
             var chat = Ui.Image(Root, Sprites.Icon("chat"), null, "Chat").Place(952, 72, 80, 80);
             chat.Tappable(OpenQuickChat);
-            chat.gameObject.SetActive(_setup.Mode != MatchMode.Local);
         }
 
         private static readonly Vector2[] PlateSpots = { new Vector2(48, 1236), new Vector2(48, 152), new Vector2(612, 152), new Vector2(612, 1236) };
@@ -149,8 +151,7 @@ namespace RoyalLudo.UI.Screens
         {
             var corner = ((int)seat.Color - (int)_setup.ViewColor + 4) % 4; // 0 BL, 1 TL, 2 TR, 3 BR
             var top = corner == 1 || corner == 2;
-            var you = seat.Kind == SeatKind.LocalHuman && seat.Color == _setup.ViewColor;
-            var level = you ? "Lv " + Profile.Level : "";
+            var level = seat.Level > 0 ? "Lv " + seat.Level : "";
             var spot = PlateSpots[corner];
             // Local humans roll the big die, so their plate shows none.
             var plate = new PlayerPlate(Root, seat, "dice_classic", top, spot.x, spot.y, level, seat.Kind != SeatKind.LocalHuman);
@@ -223,10 +224,27 @@ namespace RoyalLudo.UI.Screens
         private void OnDiceTapped(PlayerColor color)
         {
             if (!_awaitRoll || color != _inputColor) return;
-            _awaitRoll = false;
-            DiceFor(color).SetReady(false);
-            _pointer.gameObject.SetActive(false);
+            StopAskingForRoll();
             if (_setup.IsOnline) OnlineClient.Instance.Roll();
+        }
+
+        /// <summary>Lights up the big die for <paramref name="color"/>: "Tap to roll".</summary>
+        private void AskForRoll(PlayerColor color)
+        {
+            AnnounceTurn(color);
+            _inputColor = color;
+            _awaitRoll = true;
+            _mainDice.SetReady(true);
+            _pointer.gameObject.SetActive(true);
+            _plates[color].SetStatus("Tap to roll");
+        }
+
+        private void StopAskingForRoll()
+        {
+            if (_awaitRoll) _plates[_inputColor].SetStatus(StatusFor(_inputColor));
+            _awaitRoll = false;
+            _mainDice.SetReady(false);
+            _pointer.gameObject.SetActive(false);
         }
 
         private void OnPawnTapped(PlayerColor color, int pawn)
@@ -269,11 +287,7 @@ namespace RoyalLudo.UI.Screens
                     else
                     {
                         if (NeedsHandOver(color)) yield return PassThePhone(seat);
-                        AnnounceTurn(color);
-                        _inputColor = color;
-                        _awaitRoll = true;
-                        _mainDice.SetReady(true);
-                        _pointer.gameObject.SetActive(true);
+                        AskForRoll(color);
                         while (_awaitRoll && _alive) yield return null;
                     }
                     yield return DoRoll(_rng.Next(1, 7));
@@ -456,6 +470,7 @@ namespace RoyalLudo.UI.Screens
                     yield return null;
                     continue;
                 }
+                if (_inbox.Count(q => q.t == "turn") >= TurnsBehind) CatchUp();
                 var m = _inbox.Dequeue();
                 switch (m.t)
                 {
@@ -478,27 +493,21 @@ namespace RoyalLudo.UI.Screens
                         break;
                     case "seat":
                         var seatColor = (PlayerColor)m.color;
-                        _plates[seatColor].SetStatus(m.bot || m.connected ? "" : "Reconnecting...");
-                        _plates[seatColor].SetBot(m.bot || _setup.Seat(seatColor).IsServerBot);
-                        if (seatColor == _setup.ViewColor) SetBotHasMySeat(m.bot);
-                        else if (m.bot)
+                        SeatChanged(m);
+                        if (seatColor != _setup.ViewColor && m.bot)
                             Callout($"{_setup.Seat(seatColor).Name} disconnected - a bot is playing for them", FrameStyle.GameTeal, 58, 686, 964, 110, 36, 2.2f, "BotTakeover", false);
                         break;
                     case "left":
-                        _game.Forfeit((PlayerColor)m.color);
-                        _board.SetLeft((PlayerColor)m.color);
+                        PlayerLeft(m);
                         _board.Relayout(true);
-                        _plates[(PlayerColor)m.color].SetGone("Left");
-                        _leftCount++;
                         Router.Toast($"{_setup.Seat((PlayerColor)m.color).Name} left the table", 2.2f, ScreenRouter.ToastKind.Info);
                         break;
                     case "matchStart":
                         if (m.matchId == _setup.Start?.matchId && m.state != null)
                         {
                             RestoreFromServer(m.state);
-                            _awaitRoll = _awaitMove = _moveSent = false;
-                            _mainDice.SetReady(false);
-                            _pointer.gameObject.SetActive(false);
+                            StopAskingForRoll();
+                            _awaitMove = _moveSent = false;
                             SetBotHasMySeat(false);
                             _board.ClearMovable();
                             _board.Relayout(false);
@@ -511,6 +520,71 @@ namespace RoyalLudo.UI.Screens
                         yield break;
                 }
             }
+        }
+
+        private void SeatChanged(ServerMessage m)
+        {
+            var color = (PlayerColor)m.color;
+            _plates[color].SetStatus(m.bot || m.connected ? "" : "Reconnecting...");
+            _plates[color].SetTakenOver(m.bot);
+            if (color == _setup.ViewColor) SetBotHasMySeat(m.bot);
+        }
+
+        private void PlayerLeft(ServerMessage m)
+        {
+            _game.Forfeit((PlayerColor)m.color);
+            _board.SetLeft((PlayerColor)m.color);
+            _plates[(PlayerColor)m.color].SetGone("Left");
+            _leftCount++;
+        }
+
+        /// <summary>This many turns waiting to be shown means the page was asleep or the device is too slow.</summary>
+        private const int TurnsBehind = 4;
+
+        /// <summary>
+        /// A page in the background gets every message but draws nothing. Coming back, this plays
+        /// the missed turns without animation, so the board joins the table at the latest turn.
+        /// </summary>
+        private void CatchUp()
+        {
+            for (var turns = _inbox.Count(q => q.t == "turn"); turns > 0;)
+            {
+                if (_inbox.Peek().t == "turn" && --turns == 0) break; // the latest turn is shown as usual
+                var m = _inbox.Dequeue();
+                var color = (PlayerColor)m.color;
+                switch (m.t)
+                {
+                    case "rolled" when _game.Current == color && _game.Phase == TurnPhase.Roll:
+                        _game.Roll(m.value);
+                        DiceFor(color).Show(m.value);
+                        if (m.value == 6 && color == _setup.ViewColor) _sixes++;
+                        break;
+                    case "moved" when _game.Current == color && _game.Phase == TurnPhase.Move && _game.CanMove(color, m.pawn, _game.LastRoll):
+                        var captures = _game.Move(m.pawn).Captures.Count;
+                        if (color == _setup.ViewColor) _captures += captures;
+                        if (_game.HasFinished(color)) _plates[color].SetStatus(StatusFor(color));
+                        break;
+                    case "rolled": case "moved":
+                        Debug.LogWarning($"[Game] Out of sync while catching up: engine {_game.Current}/{_game.Phase}, server {m.t} {color}");
+                        break;
+                    case "seat":
+                        SeatChanged(m);
+                        break;
+                    case "left":
+                        PlayerLeft(m);
+                        break;
+                    case "matchStart" when m.matchId == _setup.Start?.matchId && m.state != null:
+                        RestoreFromServer(m.state);
+                        SetBotHasMySeat(false);
+                        HideReconnecting();
+                        break;
+                }
+            }
+            StopAskingForRoll();
+            _awaitMove = _moveSent = false;
+            _board.ClearMovable();
+            _board.Relayout(false);
+            RefreshPips();
         }
 
         private void RestoreFromServer(StateInfo s)
@@ -534,11 +608,7 @@ namespace RoyalLudo.UI.Screens
 
             if (m.phase == (int)TurnPhase.Roll && _game.Phase == TurnPhase.Roll)
             {
-                AnnounceTurn(color);
-                _inputColor = color;
-                _awaitRoll = true;
-                _mainDice.SetReady(true);
-                _pointer.gameObject.SetActive(true);
+                AskForRoll(color);
             }
             else if (m.phase == (int)TurnPhase.Move && _game.Phase == TurnPhase.Move)
             {
@@ -568,9 +638,7 @@ namespace RoyalLudo.UI.Screens
         private IEnumerator OnlineRolled(ServerMessage m)
         {
             var color = (PlayerColor)m.color;
-            _awaitRoll = false;
-            DiceFor(color).SetReady(false);
-            _pointer.gameObject.SetActive(false);
+            StopAskingForRoll();
             if (_game.Current != color || _game.Phase != TurnPhase.Roll)
             {
                 Debug.LogWarning($"[Game] Out of sync on roll: engine {_game.Current}/{_game.Phase}, server {color}");
@@ -617,6 +685,23 @@ namespace RoyalLudo.UI.Screens
             Router.Show(() => new ResultScreen(_setup, ranking, rewards, xp, deserted));
         }
 
+        /// <summary>Walking out of an online match counts as a lost game, as it does on the server.</summary>
+        private void RecordLeaving()
+        {
+            // Someone who already finished keeps their place; the server pays and counts it.
+            if (_game.HasFinished(_setup.ViewColor)) return;
+            Profile.RecordMatch(false, true, _captures, _sixes, true);
+            Profile.AddHistory(new MatchRecord
+            {
+                mode = _setup.Variant.ToString(),
+                result = "Left",
+                opponents = Opponents,
+                coins = -_setup.Fee,
+            });
+        }
+
+        private string Opponents => string.Join(", ", _setup.Seats.Where(s => s.Color != _setup.ViewColor).Select(s => s.Name));
+
         private void RecordHistory(List<PlayerColor> ranking, Dictionary<PlayerColor, int> rewards)
         {
             if (_setup.Mode == MatchMode.Local || ranking.Count == 0) return;
@@ -630,7 +715,7 @@ namespace RoyalLudo.UI.Screens
             {
                 mode = _setup.Variant.ToString(),
                 result = result,
-                opponents = string.Join(", ", _setup.Seats.Where(s => s.Color != _setup.ViewColor).Select(s => s.Name)),
+                opponents = Opponents,
                 coins = coins - _setup.Fee,
             });
         }
@@ -643,10 +728,7 @@ namespace RoyalLudo.UI.Screens
 
         private string StatusFor(PlayerColor c)
         {
-            var seat = _setup.Seat(c);
-            if (_game.HasFinished(c)) return "Finished!";
-            if (seat.Kind == SeatKind.Bot) return seat.BotLevel + " bot";
-            return seat.Kind == SeatKind.LocalHuman && _setup.Mode != MatchMode.Local ? "You" : seat.IsServerBot ? "Online" : "";
+            return _game.HasFinished(c) ? "Finished!" : "";
         }
 
         private void RefreshPips()
@@ -785,7 +867,8 @@ namespace RoyalLudo.UI.Screens
 
             void Send(string id)
             {
-                ShowEmote(_setup.ViewColor, id);
+                // With one phone, whoever's turn it is does the talking.
+                ShowEmote(_setup.Mode == MatchMode.Local && IsLocalHuman(_game.Current) ? _game.Current : _setup.ViewColor, id);
                 if (_setup.IsOnline) OnlineClient.Instance.Emote(id);
             }
         }
@@ -831,19 +914,27 @@ namespace RoyalLudo.UI.Screens
             var p = panel.transform;
             var you = seat.Kind == SeatKind.LocalHuman && seat.Color == _setup.ViewColor;
             var sprite = seat.Kind == SeatKind.Bot ? Sprites.Get("Art/Avatars/bot_" + seat.BotLevel.ToString().ToLowerInvariant()) : Sprites.Avatar(seat.Avatar);
-            Ui.SeatAvatar(p, seat.Color, sprite).Place(378, 48, 228, 228);
-            var title = you ? $"{seat.Name}   •   Lv {Profile.Level}" : seat.Kind == SeatKind.Bot ? $"{seat.Name}   •   {seat.BotLevel} bot" : seat.Name;
+            var avatar = seat.Kind == SeatKind.Bot || seat.IsServerBot || _setup.Mode == MatchMode.Local
+                ? Ui.SeatAvatar(p, seat.Color, sprite)
+                : Ui.FramedAvatar(p, sprite, you ? Profile.Data.frame : seat.Frame, 228, 9);
+            avatar.Place(378, 48, 228, 228);
+            var human = !you && _setup.IsOnline && !seat.IsServerBot;
+            var title = seat.Level > 0 ? $"{seat.Name}   •   Lv {seat.Level}" : seat.Kind == SeatKind.Bot ? $"{seat.Name}   •   {seat.BotLevel} bot" : seat.IsServerBot ? $"{seat.Name}   •   Bot" : seat.Name;
             Ui.Label(p, title, 44, Theme.Ivory, true, TextAnchor.MiddleCenter, "Name").Place(42, 304, 900, 72);
-            var rate = Profile.Data.games > 0 ? Mathf.RoundToInt(100f * Profile.Data.wins / Profile.Data.games) : 0;
+            var rate = !you ? seat.WinRate : Profile.Data.games > 0 ? Mathf.RoundToInt(100f * Profile.Data.wins / Profile.Data.games) : 0;
             var line = Ui.Label(p, $"Win rate   {rate}%", 36, Theme.GoldLight, false, TextAnchor.MiddleCenter, "WinRate").Place(42, 392, 900, 60);
-            line.gameObject.SetActive(you);
-            var addFriend = Ui.GameButton(p, "Add friend", FrameStyle.GameGreen, () =>
-            {
-                Router.ClosePopup(layer);
-                Router.Toast("Friend request sent", 2f, ScreenRouter.ToastKind.Success);
-            }, 44);
+            line.gameObject.SetActive(you || human);
+            var status = FriendBook.StatusOf(seat.Id);
+            var known = FriendBook.IsFriend(seat.Id) || status == "sent";
+            var addFriend = Ui.GameButton(p, status == "sent" ? "Request sent" : known ? "Friends" : status == "request" ? "Accept friend" : "Add friend",
+                known ? FrameStyle.GameDisabled : FrameStyle.GameGreen, () =>
+                {
+                    if (known) return;
+                    Router.ClosePopup(layer);
+                    OnlineClient.Instance.AddFriend(seat.Id);
+                }, 44);
             addFriend.Place(52, 494, 880, 116);
-            addFriend.gameObject.SetActive(!you && seat.Kind != SeatKind.Bot && _setup.IsOnline);
+            addFriend.gameObject.SetActive(human);
             var muted = _muted.Contains(seat.Color);
             var mute = Ui.GameButton(p, muted ? "Unmute" : "Mute", FrameStyle.GameWhite, () =>
             {
@@ -854,11 +945,11 @@ namespace RoyalLudo.UI.Screens
             var report = Ui.GameButton(p, "Report", FrameStyle.GameRed, () =>
             {
                 Router.ClosePopup(layer);
-                Router.Toast("Thanks, we'll take a look.", 2f, ScreenRouter.ToastKind.Info);
+                OnlineClient.Instance.Report(seat.Id);
             }, 40);
             report.Place(504, 644, 428, 104);
             mute.gameObject.SetActive(!you);
-            report.gameObject.SetActive(!you && _setup.IsOnline);
+            report.gameObject.SetActive(human);
         }
 
         private RectTransform _reconnecting;
@@ -887,9 +978,8 @@ namespace RoyalLudo.UI.Screens
                 _plates[_setup.ViewColor].SetStatus(StatusFor(_setup.ViewColor));
                 return;
             }
-            _awaitRoll = _awaitMove = false;
-            _mainDice.SetReady(false);
-            _pointer.gameObject.SetActive(false);
+            StopAskingForRoll();
+            _awaitMove = false;
             _board.ClearMovable();
             _seatTaken = Ui.Node(_overlay, "SeatTaken").Place(108, 560, 864, 320);
             var panel = Ui.Frame(_seatTaken, FrameStyle.GameTeal, 30f, "Panel").Stretch();
@@ -933,7 +1023,11 @@ namespace RoyalLudo.UI.Screens
                 : "Your progress in this game will be lost.";
             Router.Confirm("Leave game?", body, "Leave", "Stay", () =>
             {
-                if (_setup.IsOnline) OnlineClient.Instance.LeaveMatch();
+                if (_setup.IsOnline)
+                {
+                    OnlineClient.Instance.LeaveMatch();
+                    RecordLeaving();
+                }
                 Router.ShowHome();
             }, null, true, "wifi_off");
         }

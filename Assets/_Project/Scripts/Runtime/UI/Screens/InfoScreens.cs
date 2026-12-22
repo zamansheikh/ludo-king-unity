@@ -77,11 +77,11 @@ namespace RoyalLudo.UI.Screens
                     Profile.AddCoins(CoinsIfOwned);
                     AudioManager.Play(Sfx.Coins);
                     Router.Toast($"+{CoinsIfOwned:N0} coins!", 2f, ScreenRouter.ToastKind.Success);
-                    Router.Show(() => new SpecialEventScreen());
+                    Router.Replace(() => new SpecialEventScreen());
                     return;
                 }
                 Profile.Grant(Prize);
-                NewItemPopup.Open(Router, item, () => Router.Show(() => new SpecialEventScreen()));
+                NewItemPopup.Open(Router, item, () => Router.Replace(() => new SpecialEventScreen()));
             }, 44);
             btn.Place(100, 1192, 880, 116);
         }

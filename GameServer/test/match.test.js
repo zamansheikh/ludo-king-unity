@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const WebSocket = require('ws');
+const { pick } = require('../src/botNames');
 
 const ROOT = path.resolve(__dirname, '..');
 const PORT = 5099;
@@ -230,6 +231,20 @@ test('joinRoom with a bad code returns no_room', async () => {
   send(c, { t: 'joinRoom', code: 'ZZZZZZ' });
   const err = await waitFor(c, (m) => m.t === 'error', 'error for bad room code');
   assert.equal(err.code, 'no_room');
+});
+
+test('bots at one table never share a name with each other or with a person', () => {
+  for (let table = 0; table < 2000; table++) {
+    const taken = ['Zara'];
+    const botNames = [];
+    for (let seat = 0; seat < 3; seat++) {
+      const bot = pick(taken);
+      botNames.push(bot.name);
+      taken.push(bot.name);
+    }
+    assert.equal(new Set(botNames).size, 3, `duplicate bot names: ${botNames.join(', ')}`);
+    assert.ok(!botNames.includes('Zara'), `bot took the human's name: ${botNames.join(', ')}`);
+  }
 });
 
 // ── Runner ────────────────────────────────────────────────────────────────────

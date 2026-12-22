@@ -228,6 +228,7 @@ namespace RoyalLudo.UI.Screens
         public static void Open(ScreenRouter router, int level)
         {
             Profile.AddCoins(Reward);
+            var unlocked = Profile.UnlockLevelItems();
             AudioManager.Play(Sfx.Win);
             var layer = router.OpenPopup("LevelUp");
             RectTransform rt = layer;
@@ -236,7 +237,8 @@ namespace RoyalLudo.UI.Screens
             var icon = Ui.Image(layer, Sprites.Icon("exp"), null, "Icon").Place(372, 504, 336, 336);
             Tween.Pop(icon.transform, 0.5f);
             Ui.Label(layer, "Level " + level, 62, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Level").Place(90, 858, 900, 96);
-            Ui.Label(layer, $"+{Reward} coins", 42, Theme.Ivory, true, TextAnchor.MiddleCenter, "Reward").Place(90, 962, 900, 82);
+            var line = $"+{Reward} coins" + (unlocked.Count > 0 ? "   •   " + string.Join(" and ", unlocked.ConvertAll(i => i.FullTitle)) + " unlocked" : "");
+            Ui.Label(layer, line, unlocked.Count > 1 ? 34 : 42, Theme.Ivory, true, TextAnchor.MiddleCenter, "Reward").Place(90, 962, 900, 82);
             Ui.GameButton(layer, "Continue", FrameStyle.GameGreen, () => router.ClosePopup(layer), 44).Place(100, 1188, 880, 116);
         }
     }
@@ -257,8 +259,9 @@ namespace RoyalLudo.UI.Screens
             Widgets.Sheet(rt, "New Item", Close);
             ResultScreen.Confetti(layer);
             var art = Ui.Art(layer, item.Preview, "Item").Place(372, 504, 336, 336);
+            art.preserveAspect = true;
             Tween.Pop(art.transform, 0.5f);
-            Ui.Label(layer, item.Title, 62, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Title").Place(90, 858, 900, 96);
+            Ui.Label(layer, item.FullTitle, 62, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Title").Place(90, 858, 900, 96);
             Ui.Label(layer, item.Rarity, 42, Theme.Ivory, true, TextAnchor.MiddleCenter, "Rarity").Place(90, 962, 900, 82);
             Ui.GameButton(layer, "Equip", FrameStyle.GameGreen, () =>
             {

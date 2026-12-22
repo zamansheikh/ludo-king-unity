@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using RoyalLudo.App;
 using RoyalLudo.Audio;
@@ -8,9 +9,9 @@ using UnityEngine.UI;
 namespace RoyalLudo.UI.Screens
 {
     /// <summary>
-    /// Shop (Figma 9.x): category tabs down the left, a big preview of the
-    /// chosen item, and a 3x2 grid of cards. Tap a card to preview it, tap it
-    /// again to equip (owned) or buy (Figma 9.5 / 9.5b).
+    /// Shop (Figma 9.1-9.3b): category tabs down the left, a big preview of the
+    /// chosen item, and a grid of cards. Tap a card to preview it, tap it again
+    /// to equip (owned) or buy. Bundles open on their own page.
     /// </summary>
     public sealed class ShopScreen : UiScreen
     {
@@ -19,11 +20,10 @@ namespace RoyalLudo.UI.Screens
             Dice,
             Pawns,
             Boards,
-            Frames,
-            Coins,
+            Themes,
         }
 
-        private static readonly string[] TabNames = { "Dice", "Pawns", "Boards", "Frames", "Bundles" };
+        private static readonly string[] TabNames = { "Dice", "Pawns", "Boards", "Themes", "Bundles" };
 
         private Tab _tab;
         private CatalogItem _selected;
@@ -44,8 +44,7 @@ namespace RoyalLudo.UI.Screens
         {
             Tab.Pawns => ItemCategory.Pawn,
             Tab.Boards => ItemCategory.Board,
-            Tab.Frames => ItemCategory.Frame,
-            Tab.Coins => ItemCategory.CoinPack,
+            Tab.Themes => ItemCategory.Theme,
             _ => ItemCategory.Dice,
         };
 
@@ -53,12 +52,19 @@ namespace RoyalLudo.UI.Screens
         {
             Ui.Clear(_content);
             _title.text = TabNames[(int)_tab];
+            // Equipping a theme changes the scene right behind the shop.
+            Root.Find("Background").GetComponent<Image>().SetSprite(Sprites.Get(Catalog.BackgroundFor(Profile.Data.theme, false)));
             for (var i = 0; i < TabNames.Length; i++)
             {
-                var tab = (Tab)i;
-                Ui.GameButton(_content, TabNames[i], tab == _tab ? FrameStyle.GameGreen : FrameStyle.GameMenu, () =>
+                var index = i;
+                Ui.GameButton(_content, TabNames[i], i == (int)_tab ? FrameStyle.GameGreen : FrameStyle.GameMenu, () =>
                 {
-                    _tab = tab;
+                    if (index == TabNames.Length - 1)
+                    {
+                        Router.Show(() => new BundlesScreen(), true);
+                        return;
+                    }
+                    _tab = (Tab)index;
                     _selected = null;
                     Refresh();
                 }, 32, false).Place(76, 462 + i * 172, 204, 146).gameObject.name = "Tab_" + TabNames[i];
@@ -73,13 +79,13 @@ namespace RoyalLudo.UI.Screens
 
             for (var i = 0; i < items.Count; i++)
                 Card(items[i], 300 + (i % 3) * 236, 762 + (i / 3) * 284);
+
+            if (_tab == Tab.Boards || _tab == Tab.Themes)
+                Ui.Label(_content, "A board changes the board. A theme changes the scene behind it.", 33, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Note")
+                    .Place(296, 1086, 700, 140).horizontalOverflow = HorizontalWrapMode.Wrap;
         }
 
-        private static Sprite Art(CatalogItem item) => item.Category == ItemCategory.CoinPack
-            ? Sprites.Icon(item.Amount >= 30000 ? "chest" : item.Amount >= 12000 ? "bundle" : "coin")
-            : Sprites.Get(item.Preview);
-
-        private void PreviewArt(Transform panel, CatalogItem item)
+        private static void PreviewArt(Transform panel, CatalogItem item)
         {
             if (item.Category == ItemCategory.Pawn)
             {
@@ -92,8 +98,8 @@ namespace RoyalLudo.UI.Screens
             }
             else
             {
-                var size = item.Category == ItemCategory.Board ? 260f : 224f;
-                var img = Ui.Image(panel, Art(item), null, "Item").Place((696 - size) / 2f, (286 - size) / 2f, size, size);
+                var size = item.Category == ItemCategory.Board ? 260f : item.Category == ItemCategory.Theme ? 248f : 224f;
+                var img = Ui.Art(panel, item.Preview, "Item").Place((696 - size) / 2f, (286 - size) / 2f, size, size);
                 img.preserveAspect = true;
                 Tween.Pop(img.transform, 0.3f);
             }
@@ -104,110 +110,154 @@ namespace RoyalLudo.UI.Screens
             var chosen = item == _selected;
             var card = Ui.Frame(_content, chosen ? FrameStyle.GameMenu : FrameStyle.GameTeal, 30f, "Card_" + item.Id).Place(x, y, 224, 268);
             card.raycastTarget = true;
-            var art = Ui.Image(card.transform, Art(item), null, "Art").Place(48, 18, 128, 128);
+            var art = Ui.Art(card.transform, item.Preview, "Art");
+            if (item.Category == ItemCategory.Theme) art.Place(61, 12, 102, 136);
+            else art.Place(48, 18, 128, 128);
             art.preserveAspect = true;
-            var name = item.Category == ItemCategory.CoinPack ? item.Amount.ToString("N0") : item.Title;
-            Ui.Label(card.transform, name, 34, Theme.Ivory, false, TextAnchor.MiddleCenter, "Name").Place(0, 152, 224, 54);
+            Ui.Label(card.transform, item.Title, 34, Theme.Ivory, false, TextAnchor.MiddleCenter, "Name").Place(0, 152, 224, 54);
 
-            var owned = item.Category != ItemCategory.CoinPack && Profile.Owns(item.Id);
-            var status = Profile.IsEquipped(item) ? "EQUIPPED"
-                : owned ? "Owned"
-                : $"{item.Price:N0} {(item.Currency == Currency.Coins ? "coins" : "gems")}";
+            var owned = Profile.Owns(item.Id);
+            var equipped = Profile.IsEquipped(item);
+            var locked = !owned && item.UnlockLevel > 0;
+            var status = equipped ? "EQUIPPED" : owned ? "Owned" : locked ? "Lv " + item.UnlockLevel : item.PriceText;
             Ui.Label(card.transform, status, 28, Theme.GoldLight, false, TextAnchor.MiddleCenter, "Status").Place(0, 206, 224, 48);
-            if (owned && !Profile.IsEquipped(item))
-                Ui.Image(card.transform, Sprites.Icon("check"), null, "Check").Place(156, 8, 60, 60);
+            if (locked || (owned && !equipped))
+                Ui.Image(card.transform, Sprites.Icon(locked ? "lock" : "check"), null, "Mark").Place(156, 8, 60, 60);
 
+            // One tap shows the item in the preview and buys or equips it.
             card.Tappable(() =>
             {
-                if (!chosen)
-                {
-                    _selected = item;
-                    AudioManager.Play(Sfx.Pop);
-                    Refresh();
-                    return;
-                }
-                if (owned)
-                {
-                    if (Profile.IsEquipped(item)) return;
-                    Profile.Equip(item);
-                    AudioManager.Play(Sfx.Pop);
-                    Refresh();
-                    return;
-                }
-                ConfirmPurchase(item);
+                _selected = item;
+                AudioManager.Play(Sfx.Pop);
+                if (owned && !equipped) Profile.Equip(item);
+                Refresh();
+                if (locked) Router.Toast($"Reach level {item.UnlockLevel} to unlock this.", 2f, ScreenRouter.ToastKind.Info);
+                else if (!owned) PurchasePopup.Open(Router, item, Refresh);
             });
         }
+    }
 
-        // ── Figma 9.5 Confirm Purchase / 9.5b Purchase Failed ──────────────
-        private void ConfirmPurchase(CatalogItem item)
+    /// <summary>Bundles (Figma 9.4): three discounted sets of items.</summary>
+    public sealed class BundlesScreen : UiScreen
+    {
+        public override void Build()
         {
-            var layer = Router.OpenPopup("ConfirmPurchase");
-            RectTransform rt = layer;
-            Widgets.Sheet(rt, "Confirm Purchase", () => Router.ClosePopup(layer));
-            var art = Ui.Image(layer, Art(item), null, "Item").Place(378, 512, 324, 324);
-            art.preserveAspect = true;
-            Ui.Label(layer, DisplayName(item), 44, Theme.Ivory, true, TextAnchor.MiddleCenter, "Name").Place(90, 876, 900, 72);
-            var gems = item.Currency == Currency.Gems;
-            Ui.Label(layer, $"{item.Price:N0} {(gems ? "gems" : "coins")}", 46, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Price").Place(90, 980, 900, 80);
+            Widgets.Header(Root, Router, "Bundles");
+            for (var i = 0; i < Catalog.Bundles.Length; i++)
+            {
+                var bundle = Catalog.Bundles[i];
+                var row = ShopRow.Build(Root, i, bundle, bundle.Title, Kinds(bundle));
+                var owned = bundle.Contents.All(Profile.Owns);
+                if (!owned)
+                {
+                    var old = Ui.Label(row, $"{bundle.OldPrice} {bundle.CurrencyName}", 30, Theme.Ivory, false, TextAnchor.MiddleCenter, "OldPrice").Place(646, 12, 218, 56);
+                    Ui.Rect(old.transform, Theme.Ivory, "Strike").Place((218 - old.preferredWidth) / 2f, 27, old.preferredWidth, 3);
+                }
+                ShopRow.Button(row, owned ? "Owned" : bundle.PriceText, !owned,
+                    () => PurchasePopup.Open(Router, bundle, () => Router.Replace(() => new BundlesScreen())));
+            }
+        }
+
+        /// <summary>"Board + pawn + dice".</summary>
+        private static string Kinds(CatalogItem bundle)
+        {
+            var text = string.Join(" + ", bundle.Contents.Select(id => Catalog.Find(id).Category.ToString().ToLowerInvariant()));
+            return char.ToUpperInvariant(text[0]) + text.Substring(1);
+        }
+    }
+
+    /// <summary>Coin packs, opened from the wallet's "+" and from "not enough coins". Laid out like Bundles.</summary>
+    public sealed class CoinsScreen : UiScreen
+    {
+        public override void Build()
+        {
+            Widgets.Header(Root, Router, "Get Coins");
+            var packs = Catalog.InCategory(ItemCategory.CoinPack).ToList();
+            for (var i = 0; i < packs.Count; i++)
+            {
+                var pack = packs[i];
+                var row = ShopRow.Build(Root, i, pack, pack.Title, pack.FullTitle);
+                ShopRow.Button(row, pack.PriceText, true, () => PurchasePopup.Open(Router, pack, null));
+            }
+        }
+    }
+
+    /// <summary>A wide shop row: art, title, detail and a price button.</summary>
+    internal static class ShopRow
+    {
+        public static Transform Build(Transform root, int index, CatalogItem item, string title, string detail)
+        {
+            var row = Ui.Frame(root, FrameStyle.GameTeal, 30f, "Row_" + item.Id).Place(96, 460 + index * 288, 888, 234).transform;
+            Ui.Art(row, item.Preview, "Icon").Place(16, 12, 210, 210).preserveAspect = true;
+            Ui.Label(row, title, 36, Theme.Ivory, false, TextAnchor.MiddleLeft, "Title").Place(250, 8, 390, 126);
+            Ui.Label(row, detail, 30, Theme.GoldLight, false, TextAnchor.MiddleLeft, "Detail").Place(250, 117, 396, 98);
+            return row;
+        }
+
+        public static void Button(Transform row, string label, bool enabled, Action onClick)
+        {
+            var btn = Ui.GameButton(row, label, enabled ? FrameStyle.GameGreen : FrameStyle.GameDisabled, onClick, 32, false);
+            btn.Place(650, 69, 218, 96);
+            btn.Interactable = enabled;
+        }
+    }
+
+    /// <summary>Confirm Purchase (Figma 9.5) and Purchase Failed (9.5b), for anything the game sells.</summary>
+    public static class PurchasePopup
+    {
+        /// <param name="onChanged">Runs after the item was bought (and equipped or put away).</param>
+        public static void Open(ScreenRouter router, CatalogItem item, Action onChanged)
+        {
+            var layer = Sheet(router, "ConfirmPurchase", "Confirm Purchase", item, item.PriceText);
+            if (item.Category == ItemCategory.Bundle)
+            {
+                var text = string.Join(" + ", item.Contents.Select(id => Catalog.Find(id).FullTitle + (Profile.Owns(id) ? " (owned)" : "")));
+                var contents = Ui.Label(layer, text, 32, Theme.Ivory, false, TextAnchor.MiddleCenter, "Contents").Place(90, 1064, 900, 100);
+                contents.horizontalOverflow = HorizontalWrapMode.Wrap;
+            }
             Ui.GameButton(layer, "Buy", FrameStyle.GameGreen, () =>
             {
-                Router.ClosePopup(layer);
+                router.ClosePopup(layer);
                 if (!Profile.TrySpend(item.Currency, item.Price))
                 {
-                    PurchaseFailed(item);
+                    Failed(router, item);
                     return;
                 }
                 AudioManager.Play(Sfx.Coins);
                 if (item.Category == ItemCategory.CoinPack)
                 {
                     Profile.AddCoins(item.Amount);
-                    Router.Toast($"+{item.Amount:N0} coins!", 2f, ScreenRouter.ToastKind.Success);
-                    Refresh();
+                    router.Toast($"+{item.Amount:N0} coins!", 2f, ScreenRouter.ToastKind.Success);
+                    onChanged?.Invoke();
+                    return;
                 }
-                else
-                {
-                    Profile.Grant(item.Id);
-                    NewItemPopup.Open(Router, item, Refresh);
-                }
+                foreach (var id in item.Contents ?? new[] { item.Id }) Profile.Grant(id);
+                NewItemPopup.Open(router, item, onChanged);
             }, 40).Place(100, 1194, 428, 120);
-            Ui.GameButton(layer, "Cancel", FrameStyle.GameWhite, () => Router.ClosePopup(layer), 40).Place(552, 1194, 428, 120);
+            Ui.GameButton(layer, "Cancel", FrameStyle.GameWhite, () => router.ClosePopup(layer), 40).Place(552, 1194, 428, 120);
         }
 
-        private void PurchaseFailed(CatalogItem item)
+        private static void Failed(ScreenRouter router, CatalogItem item)
         {
-            var layer = Router.OpenPopup("PurchaseFailed");
-            RectTransform rt = layer;
-            Widgets.Sheet(rt, "Purchase Failed", () => Router.ClosePopup(layer));
-            var art = Ui.Image(layer, Art(item), null, "Item").Place(378, 512, 324, 324);
-            art.preserveAspect = true;
-            Ui.Label(layer, DisplayName(item), 44, Theme.Ivory, true, TextAnchor.MiddleCenter, "Name").Place(90, 876, 900, 72);
+            var layer = Sheet(router, "PurchaseFailed", "Purchase Failed", item, "Not enough " + item.CurrencyName);
             var gems = item.Currency == Currency.Gems;
-            Ui.Label(layer, gems ? "Not enough gems" : "Not enough coins", 46, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Reason").Place(90, 980, 900, 80);
             Ui.GameButton(layer, gems ? "Get Gems" : "Get Coins", FrameStyle.GameGreen, () =>
             {
-                Router.ClosePopup(layer);
-                if (gems)
-                {
-                    WebBridge.RequestRecharge();
-                    if (!WebBridge.IsEmbedded) Router.Toast("Gems are bought in the app's wallet.");
-                }
-                else
-                {
-                    _tab = Tab.Coins;
-                    _selected = null;
-                    Refresh();
-                }
+                router.ClosePopup(layer);
+                if (gems) Widgets.GetGems(router);
+                else router.Show(() => new CoinsScreen(), true);
             }, 40).Place(100, 1194, 428, 120);
-            Ui.GameButton(layer, "Cancel", FrameStyle.GameWhite, () => Router.ClosePopup(layer), 40).Place(552, 1194, 428, 120);
+            Ui.GameButton(layer, "Cancel", FrameStyle.GameWhite, () => router.ClosePopup(layer), 40).Place(552, 1194, 428, 120);
         }
 
-        private static string DisplayName(CatalogItem item) => item.Category switch
+        private static RectTransform Sheet(ScreenRouter router, string name, string title, CatalogItem item, string line)
         {
-            ItemCategory.CoinPack => $"{item.Amount:N0} coins",
-            ItemCategory.Dice => item.Title + " Dice",
-            ItemCategory.Pawn => item.Title + " Pawns",
-            ItemCategory.Frame => item.Title + " Frame",
-            _ => item.Title,
-        };
+            var layer = router.OpenPopup(name);
+            Widgets.Sheet(layer, title, () => router.ClosePopup(layer));
+            Ui.Art(layer, item.Preview, "Item").Place(378, 512, 324, 324).preserveAspect = true;
+            Ui.Label(layer, item.FullTitle, 44, Theme.Ivory, true, TextAnchor.MiddleCenter, "Name").Place(90, 876, 900, 72);
+            Ui.Label(layer, line, 46, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Line").Place(90, 980, 900, 80);
+            return layer;
+        }
     }
 }

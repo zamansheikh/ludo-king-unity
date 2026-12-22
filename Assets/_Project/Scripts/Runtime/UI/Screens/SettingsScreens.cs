@@ -13,8 +13,10 @@ namespace RoyalLudo.UI.Screens
         {
             Widgets.Header(Root, Router, "Settings");
             BuildToggles(Root);
-            Ui.GameButton(Root, $"Language        {Profile.Data.language}   ▾", FrameStyle.GameWhite,
-                () => Router.Show(() => new LanguageScreen(), true), 36, false).Place(100, 876, 880, 102);
+            var language = Ui.GameButton(Root, $"Language        {Profile.Data.language}", FrameStyle.GameWhite,
+                () => Router.Show(() => new LanguageScreen(), true), 36, false);
+            language.Place(100, 876, 880, 102);
+            language.DropArrow(880);
             Link("How to Play", 100, 1002, () => Router.Show(() => new HowToPlayPagesScreen(), true));
             Link("Help & Support", 546, 1002, () => Router.Info("Help & Support",
                 "Stuck in a game? Use the menu to leave, or wait: a bot plays for anyone who drops out.", "OK", null, "help"));
@@ -98,10 +100,17 @@ namespace RoyalLudo.UI.Screens
         };
 
         /// <summary>Builds page <paramref name="page"/> into <paramref name="root"/> (stage coordinates).</summary>
-        public static void Build(RectTransform root, int page, Action next)
+        public static RectTransform Build(RectTransform root, int page, Action next)
         {
             var art = Ui.Node(root, "Page");
             art.Place(0, 0, 1080, 1440);
+            Fill(art, page, next);
+            return art;
+        }
+
+        /// <summary>Puts page <paramref name="page"/> into a container made by <see cref="Build"/>.</summary>
+        public static void Fill(RectTransform art, int page, Action next)
+        {
             switch (page)
             {
                 case 0:
@@ -140,6 +149,7 @@ namespace RoyalLudo.UI.Screens
     public sealed class HowToPlayPagesScreen : UiScreen
     {
         private int _page;
+        private RectTransform _content;
 
         public override void Build()
         {
@@ -148,19 +158,20 @@ namespace RoyalLudo.UI.Screens
                 if (_page > 0) Show(_page - 1);
                 else Router.Back();
             });
-            Show(_page);
+            _content = HowToPlayPages.Build(Root, _page, Next);
+        }
+
+        private void Next()
+        {
+            if (_page < HowToPlayPages.Count - 1) Show(_page + 1);
+            else Router.Back();
         }
 
         private void Show(int page)
         {
             _page = page;
-            var old = Root.Find("Page");
-            if (old != null) UnityEngine.Object.Destroy(old.gameObject);
-            HowToPlayPages.Build(Root, page, () =>
-            {
-                if (_page < HowToPlayPages.Count - 1) Show(_page + 1);
-                else Router.Back();
-            });
+            Ui.Clear(_content);
+            HowToPlayPages.Fill(_content, page, Next);
         }
     }
 

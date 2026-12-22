@@ -66,6 +66,7 @@ namespace RoyalLudo.App
         private void OnServerMessage(ServerMessage m)
         {
             var playing = router.Current is GameScreen game && game.IsOnline;
+            FriendBook.Handle(m, router);
             switch (m.t)
             {
                 case "matchStart":
@@ -86,12 +87,13 @@ namespace RoyalLudo.App
                     break;
                 case "error" when m.code == "bad_token":
                     _online.Disconnect();
-                    router.Info("Session ended", m.message, "Close", WebBridge.RequestClose, "wifi_off");
+                    router.CloseAllPopups();
+                    router.Info("Session expired", "Please reopen the game", "OK", WebBridge.RequestClose, "profile");
                     break;
                 case "welcome":
                     if (m.inMatch || string.IsNullOrEmpty(Profile.Data.activeMatch)) break;
                     Profile.SetActiveMatch("");
-                    if (router.Current is LobbyScreen) _online.Disconnect();
+                    if (router.Current is LobbyScreen) router.CloseAllPopups();
                     if (playing || router.Current is VsScreen) router.ShowHome();
                     router.Toast("Your match ended while you were away.");
                     break;

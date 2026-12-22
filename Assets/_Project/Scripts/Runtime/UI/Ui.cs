@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -200,6 +201,15 @@ namespace RoyalLudo.UI
             t.SetText(text);
             t.raycastTarget = false;
             if (title) t.Outlined(Color.black, 0f);
+            return t;
+        }
+
+        /// <summary>Lets a label shrink down to <paramref name="min"/> to fit its box.</summary>
+        public static Text Shrink(this Text t, int min)
+        {
+            t.resizeTextForBestFit = true;
+            t.resizeTextMinSize = min;
+            t.resizeTextMaxSize = t.fontSize;
             return t;
         }
 
@@ -479,6 +489,20 @@ namespace RoyalLudo.UI
             return root;
         }
 
+        /// <summary>
+        /// The "opens a list" arrow just after a button's label. Call again after changing the label.
+        /// The fonts have no down arrow, so this is a turned "\u2039".
+        /// </summary>
+        public static void DropArrow(this UiButton button, float width)
+        {
+            var arrow = Label(button.transform, "\u2039", 46, button.Label.color, true, TextAnchor.MiddleCenter, "Arrow");
+            var rt = arrow.rectTransform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(50, 50);
+            rt.anchoredPosition = new Vector2(Mathf.Min(button.Label.preferredWidth / 2f + 46f, width / 2f - 40f), 0f);
+            rt.localEulerAngles = new Vector3(0, 0, 90);
+        }
+
         /// <summary>Round avatar picture with no frame ring (the lobby top bar).</summary>
         public static RectTransform AvatarCircle(Transform parent, Sprite avatar, string name = "Avatar")
         {
@@ -487,6 +511,34 @@ namespace RoyalLudo.UI
             mask.gameObject.GetOrAdd<Mask>().showMaskGraphic = true;
             var pic = Image(mask.transform, avatar, null, "Picture").Stretch();
             SetImageStyle(pic, UnityEngine.UI.Image.Type.Simple, false);
+            return root;
+        }
+
+        private static readonly Dictionary<string, (string color, bool square)> AvatarFrames = new Dictionary<string, (string, bool)>
+        {
+            ["frame_gold"] = ("F5C542", false),
+            ["frame_ruby"] = ("C8102E", true),
+            ["frame_emerald"] = ("35B44A", false),
+            ["frame_sapphire"] = ("2C7BE8", true),
+            ["frame_amethyst"] = ("8A48E8", false),
+            ["frame_ivory"] = ("FFF6DF", true),
+        };
+
+        /// <summary>One of the six avatar frames (Figma 10.2): a coloured ring or rounded square.</summary>
+        public static RoyalFrame AvatarFrame(Transform parent, string frameId, float size, float stroke, string name)
+        {
+            if (!AvatarFrames.TryGetValue(frameId ?? "", out var look)) look = AvatarFrames["frame_gold"];
+            var f = Frame(parent, FrameStyle.GameTeal, look.square ? size * 0.25f : 999f, name, stroke);
+            f.StrokeColor = Theme.Hex(look.color);
+            return f;
+        }
+
+        /// <summary>A round avatar inside the frame its player chose.</summary>
+        public static RectTransform FramedAvatar(Transform parent, Sprite avatar, string frameId, float size, float stroke, string name = "Avatar")
+        {
+            var root = Node(parent, name);
+            AvatarFrame(root, frameId, size, stroke, "Ring").Stretch();
+            AvatarCircle(root, avatar, "Picture").Stretch(stroke);
             return root;
         }
 

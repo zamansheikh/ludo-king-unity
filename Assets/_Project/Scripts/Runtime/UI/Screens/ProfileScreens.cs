@@ -17,23 +17,29 @@ namespace RoyalLudo.UI.Screens
         {
             Widgets.Header(Root, Router, "Profile");
             var d = Profile.Data;
-            Ui.SeatAvatar(Root, PlayerColor.Red, Sprites.Avatar(d.avatar), "Avatar").Place(102, 450, 186, 186);
+            Ui.FramedAvatar(Root, Sprites.Avatar(d.avatar), d.frame, 186, 8).Place(102, 450, 186, 186);
             Ui.Image(Root, Sprites.Icon("edit"), null, "Edit").Place(238, 552, 96, 96)
                 .Tappable(() => Router.Show(() => new ChooseAvatarScreen(), true));
-            Ui.Input(Root, d.name, 50, v =>
+            var name = Ui.Input(Root, d.name, 50, v =>
             {
                 v = (v ?? "").Trim();
                 if (v.Length < 2)
                 {
                     Router.Toast("Names need at least 2 letters.", 2f, ScreenRouter.ToastKind.Error);
-                    Router.Show(() => new ProfileScreen());
+                    Router.Replace(() => new ProfileScreen());
                     return;
                 }
                 Profile.Data.name = v;
                 Profile.Save();
                 Router.Toast("Name saved", 1.6f, ScreenRouter.ToastKind.Success);
-            }, "Name", 14).Place(352, 454, 380, 74);
-            Ui.Label(Root, "•    Lv " + Profile.Level, 50, Theme.Ivory, true, TextAnchor.MiddleRight, "Level").Place(712, 454, 224, 74);
+                Router.Replace(() => new ProfileScreen());
+            }, "Name", 14);
+            // Name and level sit centred over the bar as one line.
+            var level = Ui.Label(Root, "•    Lv " + Profile.Level, 50, Theme.Ivory, true, TextAnchor.MiddleLeft, "Level");
+            var nameWidth = Mathf.Min(name.GetComponent<InputField>().textComponent.preferredWidth + 40f, 420f);
+            var left = 644f - (nameWidth + level.preferredWidth) / 2f;
+            name.Place(left, 454, nameWidth, 74);
+            level.Place(left + nameWidth, 454, 260, 74);
 
             var bar = Ui.Frame(Root, FrameStyle.GameTeal, 13f, "Progress", 4f).Place(354, 542, 580, 26);
             Ui.Frame(bar.transform, FrameStyle.GameGold, 11f, "Fill", 0f).Place(2, 2, Mathf.Max(22f, 576f * Profile.LevelProgress), 22);
@@ -60,7 +66,7 @@ namespace RoyalLudo.UI.Screens
                 ("My Collection", () => Router.Show(() => new CollectionScreen(), true)),
                 ("Achievements", () => Router.Show(() => new AchievementsScreen(), true)),
                 ("Match History", () => Router.Show(() => new MatchHistoryScreen(), true)),
-                ("Friends", () => Router.Show(() => new FriendsScreen(), true)),
+                ("Friends", () => Router.Show(() => new FriendListScreen(), true)),
                 ("Settings", () => Router.Show(() => new SettingsScreen(), true)),
             };
             for (var i = 0; i < links.Length; i++)
@@ -92,30 +98,30 @@ namespace RoyalLudo.UI.Screens
                     Profile.Data.avatar = idx;
                     Profile.Save();
                     AudioManager.Play(Sfx.Pop);
-                    Router.Show(() => new ChooseAvatarScreen());
+                    Router.Replace(() => new ChooseAvatarScreen());
                 });
             }
             Ui.Label(Root, "Frames", 44, Theme.Ivory, true, TextAnchor.MiddleCenter, "FramesTitle").Place(90, 1072, 900, 72);
-            var frames = Catalog.InCategory(ItemCategory.Frame).Take(6).ToList();
+            var order = new[] { "frame_gold", "frame_ruby", "frame_emerald", "frame_sapphire", "frame_amethyst", "frame_ivory" };
+            var frames = order.Select(Catalog.Find).ToList();
             for (var i = 0; i < frames.Count; i++)
             {
                 var f = frames[i];
                 var owned = Profile.Owns(f.Id);
                 var x = 106 + i * 146;
-                var slot = Ui.Frame(Root, f.Id == d.frame ? FrameStyle.GameGreen : FrameStyle.GameTeal, 62f, "Frame_" + f.Id).Place(x, 1164, 124, 124);
+                var slot = Ui.AvatarFrame(Root, f.Id, 124, 9, "Slot_" + f.Id).Place(x, 1164, 124, 124);
                 slot.raycastTarget = true;
-                var img = Ui.Image(slot.transform, Sprites.Frame(f.Id), owned ? Color.white : new Color(1, 1, 1, 0.35f), "Art").Place(8, 8, 108, 108);
-                img.preserveAspect = true;
                 if (!owned) Ui.Image(slot.transform, Sprites.Icon("lock"), null, "Lock").Place(22, 22, 80, 80);
+                else if (f.Id == d.frame) Ui.Image(slot.transform, Sprites.Icon("check"), null, "Check").Place(32, 32, 60, 60);
                 slot.Tappable(() =>
                 {
                     if (!owned)
                     {
-                        Router.Show(() => new ShopScreen(ShopScreen.Tab.Frames), true);
+                        PurchasePopup.Open(Router, f, () => Router.Replace(() => new ChooseAvatarScreen()));
                         return;
                     }
                     Profile.Equip(f);
-                    Router.Show(() => new ChooseAvatarScreen());
+                    Router.Replace(() => new ChooseAvatarScreen());
                 });
             }
         }
@@ -130,7 +136,7 @@ namespace RoyalLudo.UI.Screens
             var list = Profile.Data.history;
             if (list.Count == 0)
             {
-                Widgets.EmptyState(Root, "No matches yet", "dice", "Play Now", () => Router.Show(() => new PlayOnlineScreen(), true));
+                Widgets.EmptyState(Root, "No matches yet", "history", "Play Online", () => Router.Show(() => new PlayOnlineScreen(), true));
                 return;
             }
             for (var i = 0; i < Mathf.Min(5, list.Count); i++)
@@ -169,7 +175,7 @@ namespace RoyalLudo.UI.Screens
             new Badge { Id = "ach_first_win", Title = "First win", Icon = "gold", Goal = 1, Reward = 500, Progress = () => Profile.Data.wins },
             new Badge { Id = "ach_collector", Title = "Collector", Icon = "silver", Goal = 10, Reward = 1000, Progress = () => Profile.Data.owned.Count(id => Catalog.Items.Any(i => i.Id == id)) },
             new Badge { Id = "ach_champion", Title = "Champion", Icon = "bronze", Goal = 10, Reward = 2000, Progress = () => Profile.Data.onlineWins },
-            new Badge { Id = "ach_streak", Title = "Streak", Icon = "trophy", Goal = 25, Reward = 1000, Progress = () => Profile.Data.wins },
+            new Badge { Id = "ach_streak", Title = "Streak", Icon = "trophy", Goal = 5, Reward = 1000, Progress = () => Profile.Data.bestStreak },
             new Badge { Id = "ach_royal", Title = "Royal", Icon = "crown", Goal = 10, Reward = 3000, Progress = () => Profile.Level },
             new Badge { Id = "ach_veteran", Title = "Veteran", Icon = "achievements", Goal = 100, Reward = 5000, Progress = () => Profile.Data.games },
         };
@@ -206,7 +212,7 @@ namespace RoyalLudo.UI.Screens
                 Profile.AddCoins(reward);
                 AudioManager.Play(Sfx.Coins);
                 Router.Toast($"+{reward:N0} coins!", 2f, ScreenRouter.ToastKind.Success);
-                Router.Show(() => new AchievementsScreen());
+                Router.Replace(() => new AchievementsScreen());
             }, 44);
             btn.Place(100, 1178, 880, 116);
             btn.Interactable = reward > 0;
@@ -216,7 +222,9 @@ namespace RoyalLudo.UI.Screens
     /// <summary>My Collection (Figma 10.5): what's equipped, what else you own.</summary>
     public sealed class CollectionScreen : UiScreen
     {
+        private const int PerPage = 5;
         private CatalogItem _picked;
+        private int _page;
 
         public override void Build()
         {
@@ -235,11 +243,18 @@ namespace RoyalLudo.UI.Screens
             }
 
             Ui.Label(Root, "Owned", 44, Theme.Ivory, true, TextAnchor.MiddleCenter, "OwnedTitle").Place(90, 876, 900, 72);
-            var owned = Catalog.Items.Where(i => i.Category != ItemCategory.CoinPack && Profile.Owns(i.Id) && !Profile.IsEquipped(i)).Take(5).ToList();
+            var owned = Catalog.Items.Where(i => i.Category != ItemCategory.CoinPack && Profile.Owns(i.Id) && !Profile.IsEquipped(i)).ToList();
             if (_picked != null && !owned.Contains(_picked)) _picked = null;
-            for (var i = 0; i < owned.Count; i++)
+            var pages = Mathf.Max(1, (owned.Count + PerPage - 1) / PerPage);
+            _page = Mathf.Clamp(_page, 0, pages - 1);
+            if (pages > 1)
             {
-                var item = owned[i];
+                Ui.GameButton(Root, "\u2039", FrameStyle.GameMenu, () => Turn(-1), 50).Place(100, 872, 88, 80);
+                Ui.GameButton(Root, "\u203A", FrameStyle.GameMenu, () => Turn(1), 50).Place(892, 872, 88, 80);
+            }
+            for (var i = 0; i < Mathf.Min(PerPage, owned.Count - _page * PerPage); i++)
+            {
+                var item = owned[_page * PerPage + i];
                 var x = 112 + i * 176;
                 if (item == _picked) Ui.Frame(Root, FrameStyle.GameGold, 30f, "Picked", 0f).Place(x - 8, 968, 166, 166);
                 var art = Ui.Image(Root, Sprites.Get(item.Preview), null, "Owned_" + item.Id).Place(x, 976, 150, 150);
@@ -253,7 +268,7 @@ namespace RoyalLudo.UI.Screens
             if (owned.Count == 0)
                 Ui.Label(Root, "Win coins and visit the shop for more", 32, Theme.GoldLight, false, TextAnchor.MiddleCenter, "None").Place(90, 1010, 900, 80);
 
-            var label = owned.Count == 0 ? "Visit Shop" : _picked == null ? "Pick an item" : "Equip " + _picked.Title;
+            var label = owned.Count == 0 ? "Visit Shop" : _picked == null ? "Pick an item" : "Equip " + _picked.FullTitle;
             var btn = Ui.GameButton(Root, label, owned.Count == 0 || _picked != null ? FrameStyle.GameGreen : FrameStyle.GameDisabled, () =>
             {
                 if (owned.Count == 0)
@@ -268,6 +283,15 @@ namespace RoyalLudo.UI.Screens
                 Rebuild();
             }, 44);
             btn.Place(100, 1184, 880, 116);
+        }
+
+        private void Turn(int by)
+        {
+            var count = Catalog.Items.Count(i => i.Category != ItemCategory.CoinPack && Profile.Owns(i.Id) && !Profile.IsEquipped(i));
+            var pages = (count + PerPage - 1) / PerPage;
+            _page = (_page + by + pages) % pages;
+            _picked = null;
+            Rebuild();
         }
 
         private void Rebuild()
@@ -286,17 +310,19 @@ namespace RoyalLudo.UI.Screens
         private static readonly string[] EmptyTexts = { "No wins yet today", "No wins yet this week", "No wins yet" };
         private RectTransform _board;
         private Text _status;
-        private int _period = 2;
+        private static readonly string[] ScopeKeys = { "friends", "country", "global" };
+        private int _period = 1;
+        private int _scope = 2;
         private int _request;
 
         public override void Build()
         {
             Widgets.Header(Root, Router, "Leaderboard");
-            Widgets.Choice(Root, "Scope", Scopes, 2, null, 100, 446, 880, 96, 12, 35, i =>
+            Widgets.Choice(Root, "Scope", Scopes, _scope, i =>
             {
-                if (i != 2) Router.Toast(Scopes[i] + " rankings are coming soon.", 2f);
-                return i == 2;
-            });
+                _scope = i;
+                Refresh();
+            }, 100, 446, 880, 96, 12, 35);
             Widgets.Choice(Root, "Period", Periods, _period, i =>
             {
                 _period = i;
@@ -312,10 +338,11 @@ namespace RoyalLudo.UI.Screens
         private void Refresh()
         {
             Ui.Clear(_board);
-            _status.text = "Loading...";
+            _status.text = "";
+            Skeleton();
             // Answers can arrive out of order when tabs are tapped quickly.
             var request = ++_request;
-            ApiClient.Instance.GetLeaderboard(PeriodKeys[_period], res =>
+            ApiClient.Instance.GetLeaderboard(PeriodKeys[_period], ScopeKeys[_scope], res =>
             {
                 if (request == _request && Router.Current == this) Fill(res);
             });
@@ -330,15 +357,30 @@ namespace RoyalLudo.UI.Screens
 
         private static readonly PlayerColor[] Rings = { PlayerColor.Green, PlayerColor.Red, PlayerColor.Blue };
 
+        /// <summary>Grey rows while the rankings load (Figma 13.8f).</summary>
+        private void Skeleton()
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var row = Ui.Frame(_board, FrameStyle.GameMenu, 30f, "Loading" + i).Place(100, 690 + i * 142, 880, 122).transform;
+                var grey = Theme.Hex("5A8D8B");
+                Ui.Image(row, Sprites.Circle, grey, "Avatar").Place(16, 15, 92, 92);
+                Ui.Rounded(row, grey, true, "Name").Place(136, 26, 460, 34);
+                Ui.Rounded(row, grey, true, "Wins").Place(136, 76, 250, 22);
+            }
+        }
+
         private void Fill(LeaderboardResponse res)
         {
+            Ui.Clear(_board);
             if (res?.entries == null)
             {
                 _status.text = "Can't load the rankings right now.\nTap a tab to try again.";
                 return;
             }
             var list = res.entries;
-            _status.text = list.Length > 0 ? "" : EmptyTexts[_period] + "\nWin an online match to take first place!";
+            _status.text = list.Length > 0 ? "" : EmptyTexts[_period] + "\n" + (_scope == 1 && string.IsNullOrEmpty(WebBridge.GetParam("country"))
+                ? "Country rankings need your country from the app." : "Win an online match to take first place!");
             for (var i = 0; i < Mathf.Min(3, list.Length); i++)
             {
                 var e = list[i];

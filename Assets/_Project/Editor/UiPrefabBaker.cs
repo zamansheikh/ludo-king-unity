@@ -54,6 +54,7 @@ namespace RoyalLudo.EditorTools
             yield return (nameof(BotSetupScreen), () => new BotSetupScreen());
             yield return (nameof(LocalSetupScreen), () => new LocalSetupScreen());
             yield return (nameof(FriendsScreen), () => new FriendsScreen());
+            yield return (nameof(FriendListScreen), () => new FriendListScreen());
             yield return (nameof(CreateRoomScreen), () => new CreateRoomScreen());
             yield return (nameof(JoinRoomScreen), () => new JoinRoomScreen());
             yield return (nameof(RoomScreen), () => new RoomScreen(new ServerMessage
@@ -70,6 +71,8 @@ namespace RoyalLudo.EditorTools
                 new List<PlayerColor> { PlayerColor.Red, PlayerColor.Yellow, PlayerColor.Green, PlayerColor.Blue },
                 new Dictionary<PlayerColor, int> { { PlayerColor.Red, 260 }, { PlayerColor.Yellow, 90 } }, 150));
             yield return (nameof(ShopScreen), () => new ShopScreen());
+            yield return (nameof(BundlesScreen), () => new BundlesScreen());
+            yield return (nameof(CoinsScreen), () => new CoinsScreen());
             yield return (nameof(ProfileScreen), () => new ProfileScreen());
             yield return (nameof(LeaderboardScreen), () => new LeaderboardScreen());
             yield return (nameof(EventsScreen), () => new EventsScreen());

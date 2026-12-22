@@ -26,6 +26,8 @@ namespace RoyalLudo.App
         public int xp;
         public int games;
         public int wins;
+        public int winStreak;
+        public int bestStreak;
         public int captures;
         public int sixes;
         public int onlineGames;
@@ -34,6 +36,8 @@ namespace RoyalLudo.App
         public string dice = "dice_classic";
         public string pawn = "pawn_classic";
         public string board = "board_royal_palace";
+        /// <summary>The scene behind the board. Empty in profiles saved before themes were separate.</summary>
+        public string theme = "";
         public bool music = true;
         public bool sound = true;
         public bool vibration = true;
@@ -92,7 +96,30 @@ namespace RoyalLudo.App
             _data.owned ??= new List<string>();
             foreach (var free in Catalog.FreeItems)
                 if (!_data.owned.Contains(free)) _data.owned.Add(free);
+            if (string.IsNullOrEmpty(_data.theme)) SplitThemeFromBoard();
+            UnlockLevelItems();
             Save();
+        }
+
+        /// <summary>Boards used to bring their own scene: whoever owns such a board keeps the scene as a theme.</summary>
+        private static void SplitThemeFromBoard()
+        {
+            _data.theme = "theme_day";
+            foreach (var (board, theme) in new[] { ("board_moonlit_garden", "theme_night"), ("board_desert_fort", "theme_desert") })
+            {
+                if (!_data.owned.Contains(board)) continue;
+                if (!_data.owned.Contains(theme)) _data.owned.Add(theme);
+                if (_data.board == board) _data.theme = theme;
+            }
+        }
+
+        /// <summary>Adds items whose level has been reached; returns the new ones.</summary>
+        public static List<CatalogItem> UnlockLevelItems()
+        {
+            var unlocked = Catalog.Items.FindAll(i => i.UnlockLevel > 0 && i.UnlockLevel <= Level && !Data.owned.Contains(i.Id));
+            foreach (var item in unlocked) Data.owned.Add(item.Id);
+            if (unlocked.Count > 0) Save();
+            return unlocked;
         }
 
         public static void Save()
@@ -153,7 +180,11 @@ namespace RoyalLudo.App
                 case ItemCategory.Dice: Data.dice = item.Id; break;
                 case ItemCategory.Pawn: Data.pawn = item.Id; break;
                 case ItemCategory.Board: Data.board = item.Id; break;
+                case ItemCategory.Theme: Data.theme = item.Id; break;
                 case ItemCategory.Frame: Data.frame = item.Id; break;
+                case ItemCategory.Bundle:
+                    foreach (var id in item.Contents) Equip(Catalog.Find(id));
+                    return;
             }
             Save();
         }
@@ -163,15 +194,18 @@ namespace RoyalLudo.App
             ItemCategory.Dice => Data.dice == item.Id,
             ItemCategory.Pawn => Data.pawn == item.Id,
             ItemCategory.Board => Data.board == item.Id,
+            ItemCategory.Theme => Data.theme == item.Id,
             ItemCategory.Frame => Data.frame == item.Id,
             _ => false,
         };
 
         /// <summary>Record a finished match. Returns xp gained.</summary>
-        public static int RecordMatch(bool won, bool online, int captures, int sixes)
+        public static int RecordMatch(bool won, bool online, int captures, int sixes, bool left = false)
         {
             Data.games++;
             if (won) Data.wins++;
+            Data.winStreak = won ? Data.winStreak + 1 : 0;
+            Data.bestStreak = Mathf.Max(Data.bestStreak, Data.winStreak);
             if (online)
             {
                 Data.onlineGames++;
@@ -184,7 +218,7 @@ namespace RoyalLudo.App
                 RollEventWeek();
                 Data.eventWins++;
             }
-            var xp = 50 + (won ? 100 : 0) + captures * 10;
+            var xp = left ? 0 : 50 + (won ? 100 : 0) + captures * 10;
             Data.xp += xp;
             Save();
             return xp;

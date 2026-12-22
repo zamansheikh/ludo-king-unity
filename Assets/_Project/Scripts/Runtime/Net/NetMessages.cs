@@ -14,6 +14,9 @@ namespace RoyalLudo.Net
         public string name;
         public int avatar;
         public string frame;
+        /// <summary>0 for bots.</summary>
+        public int level;
+        public int winRate;
         public bool bot;
     }
 
@@ -24,6 +27,18 @@ namespace RoyalLudo.Net
         public string name;
         public int avatar;
         public string frame;
+        public int level;
+    }
+
+    [Serializable]
+    public sealed class FriendInfo
+    {
+        public string id;
+        public string name;
+        public int avatar;
+        public int level;
+        /// <summary>online, playing or offline for friends; request, sent or suggested for others.</summary>
+        public string status;
     }
 
     [Serializable]
@@ -112,6 +127,10 @@ namespace RoyalLudo.Net
         public int[] ranking;
         public RewardInfo[] rewards;
 
+        // friends / found / invite
+        public FriendInfo[] friends;
+        public string name;
+
         // error
         public string message;
     }
@@ -125,7 +144,23 @@ namespace RoyalLudo.Net
         public string name;
         public int avatar;
         public string frame;
+        public int level;
+        public string country;
         public int coins;
+    }
+
+    [Serializable]
+    internal sealed class PlayerMessage
+    {
+        public string t;
+        public string id;
+    }
+
+    [Serializable]
+    internal sealed class SearchMessage
+    {
+        public string t = "searchPlayers";
+        public string text;
     }
 
     [Serializable]

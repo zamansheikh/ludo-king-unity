@@ -108,6 +108,13 @@ namespace RoyalLudo.UI
             return screen;
         }
 
+        /// <summary>Rebuilds the current place with another screen, keeping what Back returns to.</summary>
+        public void Replace(Func<UiScreen> factory)
+        {
+            _currentFactory = factory;
+            Swap(factory());
+        }
+
         /// <summary>Back to the lobby, forgetting the history.</summary>
         public void ShowHome() => Show(() => new Screens.LobbyScreen());
 

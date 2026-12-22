@@ -13,7 +13,7 @@ namespace RoyalLudo.UI
     {
         public static void Background(RectTransform root, bool blurred = true)
         {
-            var bg = Ui.Art(root, Catalog.BackgroundFor(Profile.Data.board, blurred), "Background").Stretch();
+            var bg = Ui.Art(root, Catalog.BackgroundFor(Profile.Data.theme, blurred), "Background").Stretch();
             bg.preserveAspect = false;
             var shade = Ui.Rect(root, Color.white, "Shade").Stretch();
             shade.Gradient(new Color(0, 0, 0, 0.35f), new Color(0, 0, 0, 0.55f));
@@ -29,17 +29,16 @@ namespace RoyalLudo.UI
             var player = Ui.Node(t, "Player").Place(20, 18, 300, 100);
             var hit = Ui.Rect(player, Color.clear, "Hit").Stretch();
             hit.Tappable(() => router.Show(() => new ProfileScreen(), true));
-            Ui.AvatarCircle(player, Sprites.Avatar(Profile.Data.avatar)).Place(0, 0, 100, 100);
+            // The gold frame comes with every profile, so the bar only shows one the player picked.
+            var face = Sprites.Avatar(Profile.Data.avatar);
+            var framed = Profile.Data.frame != "frame_gold";
+            (framed ? Ui.FramedAvatar(player, face, Profile.Data.frame, 100, 6, "Framed") : Ui.AvatarCircle(player, face)).Place(0, 0, 100, 100);
             Skin.Text(player, Profile.Data.name, 40, Theme.Ivory, TextAlignmentOptions.Left, "Name").Place(114, 5, 140, 48).Fit(22);
             Skin.Text(player, "Lv. " + Profile.Level, 32, Theme.GoldLight, TextAlignmentOptions.Left, "Level").Place(114, 55, 180, 39);
 
             var coins = TopPill(t, "coin", Profile.Data.coins.ToString("N0"), 293, 242, 18, 94, 203,
-                () => router.Show(() => new ShopScreen(ShopScreen.Tab.Coins), true));
-            var gems = TopPill(t, "gem", Profile.Data.gems.ToString("N0"), 549, 196, 15, 91, 160, () =>
-            {
-                WebBridge.RequestRecharge();
-                if (!WebBridge.IsEmbedded) router.Toast("Gems are bought in the app's wallet.");
-            });
+                () => router.Show(() => new CoinsScreen(), true));
+            var gems = TopPill(t, "gem", Profile.Data.gems.ToString("N0"), 549, 196, 15, 91, 160, () => GetGems(router));
             void Refresh()
             {
                 if (coins == null)
@@ -58,6 +57,20 @@ namespace RoyalLudo.UI
             var unread = NotificationsPopup.UnreadCount;
             var badge = Ui.Badge(bell, unread.ToString()).Place(54, -8, 48, 48);
             badge.gameObject.SetActive(unread > 0);
+            void Count()
+            {
+                if (badge == null)
+                {
+                    FriendBook.Changed -= Count;
+                    Profile.Changed -= Count;
+                    return;
+                }
+                var n = NotificationsPopup.UnreadCount;
+                badge.GetComponentInChildren<TMP_Text>(true).text = n.ToString();
+                badge.gameObject.SetActive(n > 0);
+            }
+            FriendBook.Changed += Count;
+            Profile.Changed += Count;
 
             var more = Ui.Node(t, "More").Place(869, 20, 96, 96);
             Skin.Frame(more, "lobby_chip", "Bg").Tappable(() => LobbyMenu.Open(router));
@@ -70,6 +83,13 @@ namespace RoyalLudo.UI
                 r.offsetMin = r.offsetMax = Vector2.zero;
                 r.localEulerAngles = new Vector3(0, 0, 90);
             });
+        }
+
+        /// <summary>Gems are sold by the host app's wallet.</summary>
+        public static void GetGems(ScreenRouter router)
+        {
+            WebBridge.RequestRecharge();
+            if (!WebBridge.IsEmbedded) router.Toast("Gems are bought in the app's wallet.");
         }
 
         /// <summary>Figma wallet chip (96 tall): icon, amount and a green plus, at the Figma offsets.</summary>
@@ -91,7 +111,7 @@ namespace RoyalLudo.UI
         /// </summary>
         public static RoyalFrame Header(RectTransform root, ScreenRouter router, string title, Action onBack = null, bool panel = true)
         {
-            var bg = Ui.Art(root, Catalog.BackgroundFor(Profile.Data.board, false), "Background").Stretch();
+            var bg = Ui.Art(root, Catalog.BackgroundFor(Profile.Data.theme, false), "Background").Stretch();
             bg.preserveAspect = false;
             Ui.Rounded(root, Theme.Ivory, true, "Handle").Place(480, 24, 120, 12);
             TopBar(root, router);
@@ -154,7 +174,7 @@ namespace RoyalLudo.UI
 
         /// <summary>Gold Lilita section heading inside a setup panel.</summary>
         public static Text Section(Transform parent, string text, float x, float y, float w = 880f, int size = 42) =>
-            Ui.Label(parent, text, size, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Section_" + text).Place(x, y, w, 64);
+            Ui.Label(parent, text, size, Theme.GoldLight, true, TextAnchor.MiddleLeft, "Section_" + text).Place(x, y, w, 64);
 
         /// <summary>
         /// Row of option buttons: ivory when idle, green when chosen (Figma "2 Players / 3 Players / 4 Players").
@@ -192,13 +212,9 @@ namespace RoyalLudo.UI
 
         public static void Wallet(RectTransform root, ScreenRouter router, float x, float y)
         {
-            var coins = Ui.CurrencyPill(root, "coin", Ui.FormatCoins(Profile.Data.coins), () => router.Show(() => new Screens.ShopScreen(Screens.ShopScreen.Tab.Coins), true), out var c);
+            var coins = Ui.CurrencyPill(root, "coin", Ui.FormatCoins(Profile.Data.coins), () => router.Show(() => new CoinsScreen(), true), out var c);
             c.Place(x, y, 250, 68);
-            var gems = Ui.CurrencyPill(root, "gem", Profile.Data.gems.ToString(), () =>
-            {
-                WebBridge.RequestRecharge();
-                if (!WebBridge.IsEmbedded) router.Toast("Gems are bought in the app's wallet.");
-            }, out var g);
+            var gems = Ui.CurrencyPill(root, "gem", Profile.Data.gems.ToString(), () => GetGems(router), out var g);
             g.Place(x + 262, y, 180, 68);
             void Refresh()
             {

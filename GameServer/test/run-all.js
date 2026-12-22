@@ -6,7 +6,7 @@
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const FILES = ['engine', 'match', 'rejoin', 'leaderboard', 'quitters', 'online'];
+const FILES = ['engine', 'match', 'rejoin', 'leaderboard', 'quitters', 'online', 'friends'];
 
 function runFile(name) {
   return new Promise((resolve) => {

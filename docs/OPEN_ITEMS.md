@@ -10,11 +10,11 @@ the Figma file (pages 01–13) is built in Unity as editable prefabs under
   first place 1.8× / 2.0× / 2.6× the fee (2 / 3 / 4 players). Change
   `OnlineSetupScreen.FirstPrize` and `GameServer/src/lobby.js` together if you want
   different numbers.
-- **Level-up reward.** Figma 8.4 shows "+500 coins • New dice unlocked". Levels
-  pay 500 coins (`LevelUpPopup.Reward`); there are no level-locked items yet, so the
-  "Lv 10" locks in the shop design aren't used.
-- **Shop tabs.** Figma has Dice / Pawns / Boards / Themes / Bundles. The catalog
-  has avatar frames instead of themes, so the fourth tab is "Frames".
+- **Shop prices.** They follow Figma where it shows a price (Ruby 90 gems, Sapphire 500 coins, Night theme
+  90 gems, and so on). Items Figma shows as "Owned" have our own price: Golden dice 4,000, Gem pawns 2,500,
+  Fort board 5,000 and Desert theme 5,000 coins. Galaxy dice and Elephant pawns unlock at level 10. New
+  players start with 50 gems. All of it is in `Catalog.cs`.
+- **Bundles.** Figma names the bundles and their prices but not the exact items; the choice is in `Catalog.Bundles`.
 - **Special event.** "Win 5 online games this week" for the Golden Dice (2,000 coins
   if already owned). Resets every Monday UTC. Adjust in `Profile.EventGoal`.
 - **Achievements.** Six badges with coin rewards (500–5,000). Goals are in
@@ -24,16 +24,15 @@ the Figma file (pages 01–13) is built in Unity as editable prefabs under
 
 ## Needs a backend / service
 
-- **Friends list (Figma 11.5), Add friend, Report.** No friends service exists;
-  these show a toast. The Friends screen shows the "No friends online" state.
-- **Leaderboard scopes.** Global rankings work (daily, weekly, all-time). Friends and
-  Country show "coming soon": they need the app's friends list and player country.
+- **Country leaderboard.** Works once the app adds `&country=XX` to the game's address (README, section 5).
+- **Player reports** are saved to a file on the server; reading them and acting on them is up to you.
+- **Push notifications.** Room invites reach friends who have the game open, not a closed app.
 - **Wallet.** Coins, gems and shop items aren't connected to the app's wallet yet
   (README, section 6).
 - **Tournament** card is shown as "Coming soon".
 - **Translations.** Language choice is saved; text stays English.
-- **Server deploy.** `GameServer` changed (host can remove a guest: `kickGuest`;
-  2,000-coin tables). Redeploy the server before shipping the new WebGL build.
+- **Server deploy.** Deploy the game server together with the new WebGL build: friends, invites, levels and
+  the leaderboard tabs need both.
 
 ## Art / rendering limits
 

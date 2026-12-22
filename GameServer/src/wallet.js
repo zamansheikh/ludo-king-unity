@@ -14,6 +14,7 @@ const DAY_MS = 86400000;
 const KEEP_DAYS = 8;           // enough for the running week
 const SAVE_DELAY_MS = 500;
 const PERIODS = ['daily', 'weekly', 'all'];
+const SCOPES = ['global', 'friends', 'country'];
 
 const dayKey = (ms) => new Date(ms).toISOString().slice(0, 10);
 
@@ -56,8 +57,9 @@ class Wallet {
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
     if (!this.file) return;
-    // Guests who never finished a game are not worth keeping.
-    const players = [...this.players.values()].filter((p) => p.games > 0 || p.id.startsWith('u_'));
+    // Guests who never finished a game or made a friend are not worth keeping.
+    const social = (p) => (p.friends || []).length > 0 || (p.requests || []).length > 0;
+    const players = [...this.players.values()].filter((p) => p.games > 0 || p.id.startsWith('u_') || social(p));
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(`${this.file}.tmp`, JSON.stringify({ players }));
     fs.renameSync(`${this.file}.tmp`, this.file);
@@ -66,17 +68,19 @@ class Wallet {
   get(id) {
     let p = this.players.get(id);
     if (!p) {
-      p = { id, coins: STARTING_COINS, gems: STARTING_GEMS, games: 0, wins: 0, name: 'Player', avatar: 1, days: {} };
+      p = { id, coins: STARTING_COINS, gems: STARTING_GEMS, games: 0, wins: 0, name: 'Player', avatar: 1, level: 1, country: '', days: {} };
       this.players.set(id, p);
     }
     return p;
   }
 
-  /** The name and avatar shown on the leaderboard. */
-  describe(id, name, avatar) {
+  /** What other players see. The country (two letters) comes from the host app and may be empty. */
+  describe(id, name, avatar, level = 1, country = '') {
     const p = this.get(id);
     p.name = name;
     p.avatar = avatar;
+    p.level = level;
+    if (country) p.country = country;
     this.changed();
     return p;
   }
@@ -115,16 +119,33 @@ class Wallet {
     return Object.keys(p.days).reduce((sum, day) => (day >= from ? sum + p.days[day] : sum), 0);
   }
 
+  winRate(id) {
+    const p = this.players.get(id);
+    return p && p.games > 0 ? Math.round((100 * p.wins) / p.games) : 0;
+  }
+
+  /** Who counts in a scope: everybody, the viewer with their friends, or the viewer's country. */
+  inScope(scope, viewerId) {
+    const viewer = this.players.get(viewerId);
+    if (scope === 'friends') {
+      const ids = new Set([viewerId, ...((viewer && viewer.friends) || [])]);
+      return (p) => ids.has(p.id);
+    }
+    if (scope === 'country') return (p) => !!(viewer && viewer.country) && p.country === viewer.country;
+    return () => true;
+  }
+
   /** Players with at least one win in the period, best first, plus the viewer's own place. */
-  leaderboard(period = 'all', viewerId = '', limit = 50) {
+  leaderboard(period = 'all', viewerId = '', limit = 50, scope = 'global') {
     const ranked = [...this.players.values()]
+      .filter(this.inScope(scope, viewerId))
       .map((p) => ({ p, wins: this.winsIn(p, period) }))
       .filter((r) => r.wins > 0)
       .sort((a, b) => b.wins - a.wins || a.p.games - b.p.games || (a.p.id < b.p.id ? -1 : 1))
       // Ids identify a guest to the server, so they are never sent out.
       .map(({ p, wins }, i) => ({ rank: i + 1, name: p.name, avatar: p.avatar, wins, coins: p.coins, you: p.id === viewerId }));
-    return { period, entries: ranked.slice(0, limit), me: ranked.find((r) => r.you) || null };
+    return { period, scope, entries: ranked.slice(0, limit), me: ranked.find((r) => r.you) || null };
   }
 }
 
-module.exports = { Wallet, STARTING_COINS, PERIODS };
+module.exports = { Wallet, STARTING_COINS, PERIODS, SCOPES };

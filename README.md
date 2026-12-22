@@ -208,7 +208,7 @@ Authorization: Bearer <current token>
 
 Your backend has to answer this, because only it can sign a new token. The game server's own version just
 hands the same token back, which is enough for development only. If a player reconnects with an expired
-token, the game shows "Session ended" and asks them to reopen it.
+token, the game shows "Session expired" and asks them to reopen it.
 
 ## 4. Deploy the server
 
@@ -261,11 +261,12 @@ winning team. Ties go to whoever needed fewer games. Games against the computer 
 don't count. An online match whose empty seats were filled by bots does.
 
 ```
-GET /api/v1/ludo/leaderboard?period=daily|weekly|all
+GET /api/v1/ludo/leaderboard?period=daily|weekly|all&scope=global|friends|country
 Authorization: Bearer <token>        (optional: marks the player's own row)
 
 {
   "period": "weekly",
+  "scope": "global",
   "entries": [ { "rank": 1, "name": "Meera", "avatar": 7, "wins": 12, "coins": 8400, "you": false } ],
   "me":      { "rank": 23, "name": "Kabir", "avatar": 3, "wins": 2, "coins": 5100, "you": true }
 }
@@ -274,8 +275,18 @@ Authorization: Bearer <token>        (optional: marks the player's own row)
 `entries` holds the top 50. `me` is `null` until the player has a win in that period. Days start at 00:00 UTC
 and weeks on Monday.
 
-The **Friends** and **Country** tabs say "coming soon": they need your app's friends list and each player's
-country, which the game doesn't have.
+The **Friends** tab ranks the player with the friends they added in the game. The **Country** tab needs the
+player's country from your app: add it to the game's address as a two-letter code, for example `&country=BD`.
+Without it that tab stays empty.
+
+### Friends and reports
+
+Players add each other by name or after playing together, and invite friends who have the game open into a room.
+An invite arrives in the game's bell list; the game doesn't send phone notifications. Friends are saved in
+`DATA_FILE` with the rankings.
+
+When a player reports somebody at their table, the server adds a line to `reports.jsonl` next to `DATA_FILE`
+(who, about whom, when, which match). Nothing happens automatically: someone on your side has to read it.
 
 ## 6. Coins and gems
 
@@ -306,8 +317,8 @@ To connect it, replace `get` and `adjust` in `GameServer/src/wallet.js` with cal
 | --- | --- |
 | Blank sheet or endless loading | `Builds/WebGL` is missing on the server, or plain `http` is blocked (section 2) |
 | The game opens but can't go online | The proxy doesn't pass WebSocket upgrades (section 4), or `ws` is wrong |
-| "Session ended" straight away | The key doesn't match the one that signed the token, or the token has expired |
-| "Session ended" after a while | `/games/session/extend` doesn't return a new token |
+| "Session expired" straight away | The key doesn't match the one that signed the token, or the token has expired |
+| "Session expired" after a while | `/games/session/extend` doesn't return a new token |
 | Close, share or recharge do nothing | The channel isn't named exactly `ZimoGameBridge` |
 | "Can't load the rankings" | `api` points to a server without `/ludo/leaderboard` |
 | Rankings empty after a redeploy | `DATA_FILE` was on a temporary disk |

@@ -27,19 +27,20 @@ class Lobby {
     this.queues = new Map();   // key -> { clients: [], timer }
     this.rooms = new Map();    // code -> room
     this.matches = new Set();
+    this.onStart = null;       // called with the ids of the people in a new match
   }
 
   member(client) {
-    return { id: client.id, name: client.name, avatar: client.avatar, frame: client.frame, client };
+    return { id: client.id, name: client.name, avatar: client.avatar, frame: client.frame, level: client.level, winRate: this.wallet.winRate(client.id), client };
   }
 
   checkFee(client, fee) {
     if (!ALLOWED_FEES.includes(fee)) {
-      client.error('bad_fee', 'That table does not exist.');
+      client.error('bad_fee', 'That table does not exist.', { fee });
       return false;
     }
     if (this.wallet.get(client.id).coins < fee) {
-      client.error('no_coins', 'Not enough coins for this table.');
+      client.error('no_coins', 'Not enough coins for this table.', { fee });
       return false;
     }
     return true;
@@ -202,7 +203,7 @@ class Lobby {
       variant: room.variant,
       players: room.players,
       fee: room.fee,
-      members: room.members.map((c) => ({ id: c.id, name: c.name, avatar: c.avatar, frame: c.frame })),
+      members: room.members.map((c) => ({ id: c.id, name: c.name, avatar: c.avatar, frame: c.frame, level: c.level })),
     };
     for (const c of room.members) c.send(msg);
   }
@@ -215,6 +216,7 @@ class Lobby {
     });
     this.matches.add(match);
     match.start();
+    if (this.onStart) this.onStart(members.map((m) => m.id));
   }
 
   /** Find a running match this player id belongs to (reconnects). */

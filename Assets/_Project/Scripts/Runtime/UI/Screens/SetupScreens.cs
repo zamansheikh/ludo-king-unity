@@ -43,8 +43,9 @@ namespace RoyalLudo.UI.Screens
         internal static readonly int[] Fees = { 0, 100, 500, 2000, 10000 };
 
         private readonly GameVariant _variant;
-        private int _players = 4;
-        private int _fee = 2000;
+        // Remembered while the game runs, so coming back shows the last choice.
+        private static int _players = 4;
+        private static int _fee = 2000;
         private Text _prize;
 
         public OnlineSetupScreen() : this(GameVariant.Classic) { }
@@ -57,7 +58,6 @@ namespace RoyalLudo.UI.Screens
             Widgets.Section(Root, "Players", 100, 454);
             if (_variant == GameVariant.Team)
             {
-                _players = 4;
                 Ui.GameButton(Root, "2 vs 2", FrameStyle.GameGreen, null, 36, false).Place(100, 536, 880, 118);
             }
             else
@@ -102,7 +102,7 @@ namespace RoyalLudo.UI.Screens
                 return;
             }
             var variant = _variant;
-            var players = _players;
+            var players = _variant == GameVariant.Team ? 4 : _players;
             var fee = _fee;
             Router.Show(() => new MatchmakingScreen(variant, players, fee), true);
         }
@@ -110,7 +110,7 @@ namespace RoyalLudo.UI.Screens
         /// <summary>Figma 13.3: coin icon, the amount needed, Get Coins / Cancel.</summary>
         internal static void NotEnoughCoins(ScreenRouter router, int fee) =>
             router.Confirm("Not enough coins", $"You need {fee:N0} coins", "Get Coins", "Cancel",
-                () => router.Show(() => new ShopScreen(ShopScreen.Tab.Coins), true), null, false, "coin");
+                () => router.Show(() => new CoinsScreen(), true), null, false, "coin");
     }
 
     /// <summary>Finding Players (Figma 3.4). Bots fill empty seats after a short wait.</summary>
@@ -124,6 +124,7 @@ namespace RoyalLudo.UI.Screens
         private RectTransform _spinner;
         private float _t;
         private bool _found;
+        private bool _searching;
         private int _waiting = 1;
         private readonly List<CanvasGroup> _seats = new List<CanvasGroup>();
         private readonly List<Image> _faces = new List<Image>();
@@ -168,15 +169,34 @@ namespace RoyalLudo.UI.Screens
         {
             var client = OnlineClient.Instance;
             client.MessageReceived += OnMessage;
-            client.EnsureConnected(() =>
-            {
-                if (Router.Current != this) return;
-                UpdateStatus();
-                client.Queue(_variant, _players, _fee);
-            });
+            client.ConnectionChanged += OnConnection;
+            client.EnsureConnected(Search);
         }
 
-        public override void OnHide() => OnlineClient.Instance.MessageReceived -= OnMessage;
+        public override void OnHide()
+        {
+            var client = OnlineClient.Instance;
+            client.MessageReceived -= OnMessage;
+            client.ConnectionChanged -= OnConnection;
+            // Leaving this page always ends the search, so no match starts behind another page.
+            if (_found) return;
+            client.ClearPending();
+            if (client.IsReady) client.CancelQueue();
+        }
+
+        private void Search()
+        {
+            if (Router.Current != this) return;
+            _searching = true;
+            UpdateStatus();
+            OnlineClient.Instance.Queue(_variant, _players, _fee);
+        }
+
+        /// <summary>The server forgets our search when the connection drops: ask again.</summary>
+        private void OnConnection(bool connected)
+        {
+            if (connected && _searching) Search();
+        }
 
         public override bool OnBack()
         {
@@ -187,8 +207,6 @@ namespace RoyalLudo.UI.Screens
         private void Cancel()
         {
             if (_found) return;
-            OnlineClient.Instance.CancelQueue();
-            OnlineClient.Instance.Disconnect();
             Router.Back();
         }
 
@@ -205,7 +223,7 @@ namespace RoyalLudo.UI.Screens
                     break;
                 case "error" when m.code != "bad_token":
                     if (m.code == "no_coins") OnlineSetupScreen.NotEnoughCoins(Router, _fee);
-                    else Router.Info("Match cancelled", m.message, "OK", () => Router.Back(), "wifi_off");
+                    else Router.Info("Match cancelled", m.message, "Back to Lobby", () => Router.ShowHome(), "coin");
                     break;
             }
         }
@@ -221,8 +239,13 @@ namespace RoyalLudo.UI.Screens
             if (!_found && _t > 12f && !OnlineClient.Instance.IsReady)
             {
                 _found = true;
-                OnlineClient.Instance.Disconnect();
-                Router.Info("Connection lost", "Can't reach the game server. Try Vs Computer while we reconnect.", "OK", () => Router.Back(), "wifi_off");
+                OnlineClient.Instance.ClearPending();
+                Router.Info("Connection lost", null, "Retry", () =>
+                {
+                    _found = false;
+                    _t = 0f;
+                    OnlineClient.Instance.EnsureConnected(Search);
+                }, "wifi_off");
             }
         }
     }
@@ -252,14 +275,14 @@ namespace RoyalLudo.UI.Screens
                 var seat = _setup.Seats[i];
                 var card = Ui.Frame(Root, Ui.SeatStyle(seat.Color), 26f, "Seat_" + i, 3.5f).Place(spots[i].x, spots[i].y, 364, 247);
                 var t = card.transform;
+                var bot = seat.Kind == SeatKind.Bot || seat.IsServerBot;
                 var sprite = seat.Kind == SeatKind.Bot
                     ? Sprites.Get("Art/Avatars/bot_" + seat.BotLevel.ToString().ToLowerInvariant())
                     : Sprites.Avatar(seat.Avatar);
                 Ui.SeatAvatar(t, seat.Color, sprite).Place(111, 16, 141, 141);
-                Ui.Image(t, Sprites.Icon(seat.Kind == SeatKind.Bot ? "robot" : "dice"), null, "Badge").Place(275, 14, 73, 73);
+                Ui.Image(t, Sprites.Icon(bot ? "robot" : "dice"), null, "Badge").Place(275, 14, 73, 73);
                 if (i == 0) Ui.Image(t, Sprites.Icon("crown"), null, "Crown").Place(16, 14, 78, 78);
-                var you = seat.Kind == SeatKind.LocalHuman && seat.Name == Profile.Data.name;
-                var label = you ? $"{seat.Name}  \u2022  Lv {Profile.Level}" : seat.Kind == SeatKind.Bot ? $"{seat.Name}  \u2022  Bot" : seat.Name;
+                var label = seat.Level > 0 ? $"{seat.Name}  \u2022  Lv {seat.Level}" : bot ? $"{seat.Name}  \u2022  Bot" : seat.Name;
                 var ink = seat.Color == PlayerColor.Yellow ? Theme.Hex("093639") : Theme.Ivory;
                 var name = Ui.Label(t, label, 32, ink, false, TextAnchor.MiddleCenter, "Name").Place(0, 165, 364, 66);
                 name.resizeTextForBestFit = true;
@@ -329,9 +352,10 @@ namespace RoyalLudo.UI.Screens
     /// <summary>Vs Computer (Figma 2.3): bots, difficulty and your colour.</summary>
     public sealed class BotSetupScreen : UiScreen
     {
-        private int _bots = 2;
-        private BotLevel _level = BotLevel.Medium;
-        private PlayerColor _color = PlayerColor.Red;
+        // Remembered while the game runs, so coming back shows the last choice.
+        private static int _bots = 2;
+        private static BotLevel _level = BotLevel.Medium;
+        private static PlayerColor _color = PlayerColor.Red;
         private RectTransform _check;
 
         public override void Build()
@@ -380,19 +404,18 @@ namespace RoyalLudo.UI.Screens
         {
             var seats = SeatArt.Seats(_bots + 1, _color);
             var setup = new MatchSetup { Mode = MatchMode.VsComputer, Variant = GameVariant.Classic, ViewColor = _color };
-            var names = BotRoster.Names.OrderBy(_ => Random.value).ToArray();
             var b = 0;
             foreach (var color in seats)
             {
                 if (color == _color)
                 {
-                    setup.Seats.Add(new SeatSetup { Color = color, Kind = SeatKind.LocalHuman, Name = Profile.Data.name, Avatar = Profile.Data.avatar, Frame = Profile.Data.frame });
+                    setup.Seats.Add(new SeatSetup { Color = color, Kind = SeatKind.LocalHuman, Name = Profile.Data.name, Avatar = Profile.Data.avatar, Frame = Profile.Data.frame, Level = Profile.Level });
                 }
                 else
                 {
                     setup.Seats.Add(new SeatSetup
                     {
-                        Color = color, Kind = SeatKind.Bot, BotLevel = _level, Name = names[b++],
+                        Color = color, Kind = SeatKind.Bot, BotLevel = _level, Name = "Bot " + ++b,
                         Frame = new[] { "frame_ruby", "frame_emerald", "frame_sapphire" }[b % 3],
                     });
                 }
@@ -410,8 +433,9 @@ namespace RoyalLudo.UI.Screens
             public bool Bot;
         }
 
-        private static readonly string[] DefaultNames = { null, "Mira", "Leo", "Noor" };
-        private readonly List<Seat> _seats = new List<Seat>();
+        private static readonly string[] DefaultNames = { "", "Mira", "Leo", "Noor" };
+        // Remembered while the game runs, so a second game keeps the same names.
+        private static readonly List<Seat> _seats = new List<Seat>();
         private RectTransform _list;
 
         public override void Build()
@@ -446,7 +470,11 @@ namespace RoyalLudo.UI.Screens
                     .Place(498, 24, 206, 106);
                 Ui.GameButton(t, "Bot", seat.Bot ? FrameStyle.GameGreen : FrameStyle.GameMenu, () =>
                 {
-                    if (index == 0) return; // someone has to hold the phone
+                    if (index == 0)
+                    {
+                        Router.Toast("Player 1 plays on this device", 2f);
+                        return;
+                    }
                     seat.Bot = true;
                     Rebuild();
                 }, 34, false).Place(714, 24, 142, 106);
