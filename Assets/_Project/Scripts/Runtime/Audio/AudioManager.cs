@@ -44,6 +44,8 @@ namespace RoyalLudo.Audio
         private void Awake()
         {
             _instance = this;
+            // Without a listener in the scene every sound plays at zero volume.
+            if (FindAnyObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
             _sfx = gameObject.AddComponent<AudioSource>();
             _sfx.playOnAwake = false;
             _music = gameObject.AddComponent<AudioSource>();
