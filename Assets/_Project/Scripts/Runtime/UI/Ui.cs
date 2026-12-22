@@ -474,9 +474,8 @@ namespace RoyalLudo.UI
         public static RectTransform Badge(Transform parent, string text, string name = "Badge")
         {
             var root = Node(parent, name);
-            Frame(root, FrameStyle.Badge, 24f, "Bg").Stretch();
-            var t = Label(root, text, 26, Theme.Ivory, false, TextAnchor.MiddleCenter, "Count").Stretch();
-            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            Skin.Frame(root, "lobby_badge", "Bg");
+            Skin.Text(root, text, 26, Theme.Ivory, TMPro.TextAlignmentOptions.Center, "Count").Stretch();
             return root;
         }
 

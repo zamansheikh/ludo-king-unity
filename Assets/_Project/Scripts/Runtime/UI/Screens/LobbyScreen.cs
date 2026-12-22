@@ -1,6 +1,7 @@
 using RoyalLudo.App;
 using RoyalLudo.Audio;
 using RoyalLudo.Net;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -73,16 +74,17 @@ namespace RoyalLudo.UI.Screens
 
             BuildTopBar();
 
-            ModeCard("PlayOnline", FrameStyle.ModeYellow, "globe", "Play Online", Theme.Brown, 48, 420,
+            ModeCard("PlayOnline", "mode_yellow", "globe", "Play Online", Theme.Brown, 48, 420,
                 () => Router.Show(() => new PlayOnlineScreen(), true));
-            ModeCard("PlayWithFriends", FrameStyle.ModeGreen, "friends", "Play with Friends", Theme.Ivory, 552, 420,
+            ModeCard("PlayWithFriends", "mode_green", "friends", "Play with Friends", Theme.Ivory, 552, 420,
                 () => Router.Show(() => new FriendsScreen(), true));
-            ModeCard("VsComputer", FrameStyle.ModePurple, "robot", "Vs Computer", Theme.Ivory, 48, 806,
+            ModeCard("VsComputer", "mode_purple", "robot", "Vs Computer", Theme.Ivory, 48, 806,
                 () => Router.Show(() => new BotSetupScreen(), true));
-            ModeCard("LocalMultiplayer", FrameStyle.ModeRed, "two_pawns", "Local Multiplayer", Theme.Ivory, 552, 806,
+            ModeCard("LocalMultiplayer", "mode_red", "two_pawns", "Local Multiplayer", Theme.Ivory, 552, 806,
                 () => Router.Show(() => new LocalSetupScreen(), true));
 
-            var nav = Ui.Panel(Root, FrameStyle.Teal, "Navigation").Place(48, 1202, 984, 180);
+            var nav = Ui.Node(Root, "Navigation").Place(48, 1202, 984, 180);
+            Skin.Frame(nav, "lobby_nav", "Bg").raycastTarget = true;
             NavButton(nav.transform, 0, "shop", "Shop", () => Router.Show(() => new ShopScreen(), true));
             NavButton(nav.transform, 1, "events", "Events", () => Router.Show(() => new EventsScreen(), true));
             NavButton(nav.transform, 2, "rewards", "Rewards", () => DailyRewardPopup.Open(Router), Profile.CanClaimDaily);
@@ -92,7 +94,17 @@ namespace RoyalLudo.UI.Screens
 
         public override void OnShow()
         {
-            if (OnlineClient.Instance != null) OnlineClient.Instance.Disconnect();
+            if (OnlineClient.Instance != null)
+            {
+                if (!string.IsNullOrEmpty(Profile.Data.activeMatch))
+                {
+                    // The game was closed mid-match: the server puts us back at the table.
+                    Router.Toast("Rejoining your match...");
+                    OnlineClient.Instance.EnsureConnected(null);
+                    return;
+                }
+                OnlineClient.Instance.Disconnect();
+            }
             if (!_offeredDaily && Profile.CanClaimDaily && Profile.Data.seenTutorial)
             {
                 _offeredDaily = true;
@@ -114,14 +126,12 @@ namespace RoyalLudo.UI.Screens
 
         private void BuildTopBar() => Widgets.TopBar(Root, Router);
 
-        private void ModeCard(string name, FrameStyle style, string icon, string label, Color ink, float x, float y, System.Action onClick)
+        private void ModeCard(string name, string skin, string icon, string label, Color ink, float x, float y, System.Action onClick)
         {
             var card = Ui.Node(Root, "Mode_" + name).Place(x, y, 480, 360);
-            var face = Ui.Frame(card, style, 46f, "Face").Stretch();
-            face.Tappable(onClick);
+            Skin.Frame(card, skin, "Face").Tappable(onClick);
             Ui.Image(card, Sprites.Icon(icon), null, "Icon").Place(126, 18, 228, 228);
-            Ui.Label(card, label, 40, ink, false, TextAnchor.MiddleCenter, "Label").Place(0, 252, 480, 86)
-                .horizontalOverflow = HorizontalWrapMode.Overflow;
+            Skin.Text(card, label, 40, ink, TextAlignmentOptions.Center, "Label", true).Place(0, 252, 480, 86);
             Tween.Pop(card, 0.45f);
         }
 
@@ -131,8 +141,7 @@ namespace RoyalLudo.UI.Screens
             var hit = Ui.Rect(cell, new Color(0, 0, 0, 0), "Hit").Stretch();
             hit.Tappable(onClick);
             Ui.Image(cell, Sprites.Icon(icon), null, "Icon").Place(49, 4, 96, 96);
-            Ui.Label(cell, label, 26, Theme.Ivory, false, TextAnchor.MiddleCenter, "Label").Place(0, 104, 194, 31)
-                .horizontalOverflow = HorizontalWrapMode.Overflow;
+            Skin.Text(cell, label, 26, Theme.Ivory, TextAlignmentOptions.Center, "Label").Place(0, 104, 194, 31);
             var dot = Ui.Badge(cell, "1").Place(152, -8, 48, 48);
             dot.gameObject.SetActive(badge);
             if (!badge) return;

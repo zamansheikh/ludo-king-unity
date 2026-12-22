@@ -45,8 +45,12 @@ class Lobby {
     return true;
   }
 
+  /** True while the player is in a running match; their client is sent back to it on connect. */
+  inMatch(client) { return !!client.match && !client.match.ended; }
+
   // ── Matchmaking ─────────────────────────────────────────────────────────
   queue(client, msg) {
+    if (this.inMatch(client)) return;
     this.removeEverywhere(client);
     const variant = normaliseVariant(msg.variant);
     const players = normalisePlayers(variant, msg.players);
@@ -104,6 +108,7 @@ class Lobby {
   }
 
   createRoom(client, msg) {
+    if (this.inMatch(client)) return;
     this.removeEverywhere(client);
     const variant = normaliseVariant(msg.variant);
     const players = normalisePlayers(variant, msg.players);
@@ -116,6 +121,7 @@ class Lobby {
   }
 
   joinRoom(client, msg) {
+    if (this.inMatch(client)) return;
     const code = String(msg.code || '').trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) return client.error('no_room', 'No room with that code.');
@@ -136,7 +142,7 @@ class Lobby {
     this.rooms.delete(room.code);
     for (const c of room.members) c.roomCode = null;
     // Empty seats in a friends room are filled by bots.
-    this.startMatch(room.variant, room.players, room.fee, room.members.map((c) => this.member(c)));
+    this.startMatch(room.variant, room.players, room.fee, room.members.map((c) => this.member(c)), true);
   }
 
   leaveRoom(client) {
@@ -178,9 +184,9 @@ class Lobby {
   }
 
   // ── Matches ─────────────────────────────────────────────────────────────
-  startMatch(variant, players, fee, members) {
+  startMatch(variant, players, fee, members, room = false) {
     const match = new Match({
-      variant, players, fee, members, wallet: this.wallet,
+      variant, players, fee, members, room, wallet: this.wallet,
       onEnd: (m) => this.matches.delete(m),
     });
     this.matches.add(match);

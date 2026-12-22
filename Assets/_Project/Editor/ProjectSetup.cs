@@ -33,6 +33,45 @@ namespace RoyalLudo.EditorTools
             Debug.Log("[ProjectSetup] Project configured.");
         }
 
+        private const string SkinFolder = "/UI/Skins/";
+        private static readonly string[] MipFolders = { "/Icons/", "/Avatars/", "/Emotes/", "/Effects/", "/Pawns/", "/Dice/", SkinFolder };
+
+        /// <summary>TextMeshPro font assets for the Figma fonts, next to their TTF files.</summary>
+        [MenuItem("Royal Ludo/Build Font Assets")]
+        public static void BuildFontAssets()
+        {
+            foreach (var name in new[] { "Fredoka-SemiBold", "LilitaOne-Regular" })
+            {
+                var path = $"Assets/_Project/Resources/Fonts/{name} SDF.asset";
+                if (File.Exists(path)) continue;
+                var font = AssetDatabase.LoadAssetAtPath<Font>($"Assets/_Project/Resources/Fonts/{name}.ttf");
+                var asset = TMPro.TMP_FontAsset.CreateFontAsset(font, 90, 9, UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA, 1024, 1024,
+                    TMPro.AtlasPopulationMode.Dynamic, true);
+                asset.name = name + " SDF";
+                AssetDatabase.CreateAsset(asset, path);
+                asset.atlasTexture.name = name + " Atlas";
+                AssetDatabase.AddObjectToAsset(asset.atlasTexture, asset);
+                asset.material.name = name + " Material";
+                AssetDatabase.AddObjectToAsset(asset.material, asset);
+                EditorUtility.SetDirty(asset);
+            }
+            // Figma label shadow (0,3 blur 3, black 25%) as a TMP underlay.
+            const string shadowPath = "Assets/_Project/Resources/Fonts/Fredoka-SemiBold SDF Shadow.mat";
+            if (!File.Exists(shadowPath))
+            {
+                var body = AssetDatabase.LoadAssetAtPath<TMPro.TMP_FontAsset>("Assets/_Project/Resources/Fonts/Fredoka-SemiBold SDF.asset");
+                var shadow = new Material(body.material) { name = "Fredoka-SemiBold SDF Shadow" };
+                shadow.EnableKeyword("UNDERLAY_ON");
+                shadow.SetColor("_UnderlayColor", new Color(0f, 0f, 0f, 0.25f));
+                shadow.SetFloat("_UnderlayOffsetX", 0f);
+                shadow.SetFloat("_UnderlayOffsetY", -0.75f);
+                shadow.SetFloat("_UnderlaySoftness", 0.35f);
+                AssetDatabase.CreateAsset(shadow, shadowPath);
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log("[ProjectSetup] Font assets ready.");
+        }
+
         [MenuItem("Royal Ludo/Configure Art Imports")]
         public static void ConfigureArt()
         {
@@ -50,10 +89,15 @@ namespace RoyalLudo.EditorTools
                     var border = BorderFor(name);
                     var isBackground = path.Contains("/Backgrounds/") || name == "loading_hero";
                     var compression = path.Contains("/Generated/") ? TextureImporterCompression.Uncompressed : TextureImporterCompression.CompressedHQ;
+                    // Art drawn well below its source size needs mipmaps, or it aliases.
+                    var mips = MipFolders.Any(f => path.Contains(f));
+                    // Figma component skins are exported at 2x: 200 pixels per unit draws them at design size.
+                    var ppu = path.Contains(SkinFolder) ? 200f : 100f;
 
                     var dirty = importer.textureType != TextureImporterType.Sprite
                                 || importer.spriteImportMode != SpriteImportMode.Single
-                                || importer.mipmapEnabled
+                                || importer.mipmapEnabled != mips
+                                || !Mathf.Approximately(importer.spritePixelsPerUnit, ppu)
                                 || importer.spriteBorder != border
                                 || importer.textureCompression != compression
                                 || importer.maxTextureSize != (isBackground ? 2048 : 1024);
@@ -61,7 +105,9 @@ namespace RoyalLudo.EditorTools
 
                     importer.textureType = TextureImporterType.Sprite;
                     importer.spriteImportMode = SpriteImportMode.Single;
-                    importer.mipmapEnabled = false;
+                    importer.mipmapEnabled = mips;
+                    importer.spritePixelsPerUnit = ppu;
+                    importer.mipmapFilter = TextureImporterMipFilter.KaiserFilter;
                     importer.alphaIsTransparency = true;
                     importer.wrapMode = TextureWrapMode.Clamp;
                     importer.filterMode = FilterMode.Bilinear;
@@ -101,6 +147,16 @@ namespace RoyalLudo.EditorTools
                     return new Vector4(18, 17, 18, 17);
                 case "loading_bar_fill":
                     return new Vector4(24, 23, 24, 23);
+                // Figma component skins: 2x exports, 100 px wide plus 4 px shadow each side.
+                // Only the middle column stretches, so the vertical gradient stays exact.
+                case "lobby_bar":
+                case "lobby_nav":
+                case "lobby_chip":
+                case "mode_yellow":
+                case "mode_green":
+                case "mode_purple":
+                case "mode_red":
+                    return new Vector4(104, 0, 104, 0);
                 default:
                     return Vector4.zero;
             }

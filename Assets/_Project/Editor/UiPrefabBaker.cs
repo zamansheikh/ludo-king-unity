@@ -35,7 +35,7 @@ namespace RoyalLudo.EditorTools
         // ── Sample data the screens are baked with ─────────────────────────
         private static MatchSetup SampleSetup(MatchMode mode)
         {
-            var setup = new MatchSetup { Mode = mode, Variant = GameVariant.Classic, ViewColor = PlayerColor.Red, Fee = 100, Pot = 360, TurnSeconds = 15 };
+            var setup = new MatchSetup { Mode = mode, Variant = GameVariant.Classic, ViewColor = PlayerColor.Red, Fee = 100, Prize = 360, TurnSeconds = 15 };
             setup.Seats.Add(new SeatSetup { Color = PlayerColor.Red, Kind = SeatKind.LocalHuman, Name = "Player", Avatar = 1, Frame = "frame_gold" });
             setup.Seats.Add(new SeatSetup { Color = PlayerColor.Green, Kind = SeatKind.Bot, Name = "Meera", BotLevel = BotLevel.Medium, Frame = "frame_emerald" });
             setup.Seats.Add(new SeatSetup { Color = PlayerColor.Yellow, Kind = SeatKind.Remote, Name = "Kabir", Avatar = 9, Frame = "frame_ruby" });

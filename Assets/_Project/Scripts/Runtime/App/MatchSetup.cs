@@ -41,7 +41,8 @@ namespace RoyalLudo.App
         public GameVariant Variant = GameVariant.Classic;
         public List<SeatSetup> Seats = new List<SeatSetup>();
         public int Fee;
-        public int Pot;
+        /// <summary>Coins the winner gets.</summary>
+        public int Prize;
         public int TurnSeconds;
         /// <summary>The colour drawn in the bottom-left corner (the local player's).</summary>
         public PlayerColor ViewColor = PlayerColor.Red;
@@ -58,14 +59,14 @@ namespace RoyalLudo.App
             Seats = Seats.Select(s => s.Color).ToArray(),
         };
 
-        public static MatchSetup FromServer(ServerMessage start, MatchMode mode)
+        public static MatchSetup FromServer(ServerMessage start)
         {
             var setup = new MatchSetup
             {
-                Mode = mode,
+                Mode = start.room ? MatchMode.Friends : MatchMode.Online,
                 Variant = (GameVariant)start.variant,
                 Fee = start.fee,
-                Pot = start.pot,
+                Prize = start.prize,
                 TurnSeconds = start.turnSeconds,
                 ViewColor = (PlayerColor)start.you,
                 Start = start,

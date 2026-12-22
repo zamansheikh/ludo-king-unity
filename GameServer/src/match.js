@@ -12,6 +12,8 @@ const ROLL_ANIM_MS = 900;
 const STEP_ANIM_MS = 140;
 const AFTER_MOVE_MS = 450;
 const BOT_THINK_MS = 650;
+// How long a match with nobody playing (everyone away or idle) keeps running.
+const ABANDON_MS = Number(process.env.ABANDON_MS || 60000);
 
 // Prize multipliers of the entry fee, by finishing place.
 function prizeTable(variant, players) {
@@ -28,10 +30,11 @@ let nextMatchId = 1;
  * leave or miss too many turns are handed to a bot so the game can finish.
  */
 class Match {
-  constructor({ variant, players, fee, members, wallet, onEnd, botLevel = bot.Level.Medium }) {
+  constructor({ variant, players, fee, members, wallet, onEnd, room = false, botLevel = bot.Level.Medium }) {
     this.id = `m${nextMatchId++}`;
     this.variant = variant;
     this.fee = fee;
+    this.room = room;
     this.wallet = wallet;
     this.onEnd = onEnd;
     this.botLevel = botLevel;
@@ -40,12 +43,14 @@ class Match {
     this.seats = colors.map((color, i) => {
       const m = members[i];
       if (m) {
-        return { color, id: m.id, name: m.name, avatar: m.avatar, frame: m.frame, client: m.client, bot: false, missed: 0, connected: true };
+        return { color, id: m.id, name: m.name, avatar: m.avatar, frame: m.frame, client: m.client, human: true, bot: false, missed: 0, connected: true };
       }
       const n = names.pick();
-      return { color, id: `bot-${this.id}-${color}`, name: n.name, avatar: n.avatar, frame: n.frame, client: null, bot: true, missed: 0, connected: false };
+      return { color, id: `bot-${this.id}-${color}`, name: n.name, avatar: n.avatar, frame: n.frame, client: null, human: false, bot: true, missed: 0, connected: false };
     });
     this.pot = fee * this.seats.length;
+    this.prize = Math.round(prizeTable(variant, this.seats.length)[0] * fee);
+    this.abandonTimer = null;
     this.timer = null;
     this.deadline = 0;
     this.ended = false;
@@ -56,7 +61,7 @@ class Match {
   seatByColor(color) { return this.seats.find((s) => s.color === color); }
 
   publicSeats() {
-    return this.seats.map((s) => ({ color: s.color, id: s.id, name: s.name, avatar: s.avatar, frame: s.frame, bot: s.bot }));
+    return this.seats.map((s) => ({ color: s.color, id: s.id, name: s.name, avatar: s.avatar, frame: s.frame, bot: !s.human }));
   }
 
   broadcast(msg) {
@@ -73,13 +78,16 @@ class Match {
     this.scheduleTurn(1600);
   }
 
-  sendStart(seat) {
+  sendStart(seat, resumed = false) {
     seat.client.send({
       t: 'matchStart',
       matchId: this.id,
       variant: this.variant,
       fee: this.fee,
       pot: this.pot,
+      prize: this.prize,
+      room: this.room,
+      resumed,
       seats: this.publicSeats(),
       you: seat.color,
       turnSeconds: TURN_SECONDS,
@@ -90,14 +98,32 @@ class Match {
 
   /** A player came back on a fresh socket. */
   reattach(seat, client) {
+    if (seat.client && seat.client !== client) seat.client.match = null;
     seat.client = client;
     seat.connected = true;
     client.match = this;
     seat.bot = false;
     seat.missed = 0;
-    this.sendStart(seat);
+    this.watchAbandoned();
+    this.sendStart(seat, true);
+    for (const s of this.seats) {
+      if (s.human && s !== seat && (s.bot || !s.connected)) client.send({ t: 'seat', color: s.color, bot: s.bot, connected: s.connected });
+    }
     this.broadcast({ t: 'seat', color: seat.color, bot: seat.bot, connected: true });
-    this.sendTurn();
+    // During an animation the next turn message is already on its way.
+    if (this.busy) return;
+    if (this.game.current === seat.color && this.deadline <= Date.now()) this.beginTurn();
+    else this.sendTurn();
+  }
+
+  /** A player whose seat went to a bot after missed turns wants it back. */
+  takeBack(seat) {
+    if (this.ended || !seat.human || !seat.bot) return;
+    seat.bot = false;
+    seat.missed = 0;
+    this.watchAbandoned();
+    this.broadcast({ t: 'seat', color: seat.color, bot: false, connected: true });
+    if (!this.busy && this.game.current === seat.color) this.beginTurn();
   }
 
   clearTimer() {
@@ -117,6 +143,7 @@ class Match {
     this.sendTurn();
     this.clearTimer();
     if (seat.bot || !seat.connected) {
+      this.deadline = 0;
       this.timer = setTimeout(() => this.autoAct(seat, false), BOT_THINK_MS);
     } else {
       this.deadline = Date.now() + TURN_SECONDS * 1000;
@@ -144,6 +171,7 @@ class Match {
       if (seat.missed >= MAX_MISSED_TURNS) {
         seat.bot = true;
         this.broadcast({ t: 'seat', color: seat.color, bot: true, connected: seat.connected });
+        this.watchAbandoned();
       }
     }
     if (this.game.phase === Phase.Roll) this.doRoll(seat);
@@ -153,7 +181,11 @@ class Match {
   handle(client, msg) {
     const seat = this.seatOf(client);
     if (!seat || this.ended) return;
+    if (seat.bot && (msg.t === 'roll' || msg.t === 'move')) this.takeBack(seat);
     switch (msg.t) {
+      case 'back':
+        this.takeBack(seat);
+        break;
       case 'roll':
         if (this.game.current === seat.color && this.game.phase === Phase.Roll && !this.busy) {
           seat.missed = 0;
@@ -234,13 +266,27 @@ class Match {
     setTimeout(() => {
       this.busy = false;
       if (this.ended) return;
-      if (this.game.isOver || this.onlyBotsLeft()) this.finish();
+      if (this.game.isOver || !this.anyoneCanPlay()) this.finish();
       else this.scheduleTurn(0);
     }, delay);
   }
 
-  onlyBotsLeft() {
-    return this.seats.every((s) => s.bot || !s.connected || this.game.finished.includes(s.color) || this.game.left[s.color]);
+  /** People still in the game, including those away or idle who may come back. */
+  playersIn() {
+    return this.seats.filter((s) => s.human && !this.game.finished.includes(s.color) && !this.game.left[s.color]);
+  }
+
+  anyoneCanPlay() { return this.playersIn().length > 0; }
+
+  /** Bots cover for absent players; end the match if nobody returns in time. */
+  watchAbandoned() {
+    const active = this.playersIn().some((s) => s.connected && !s.bot);
+    if (active || this.ended) {
+      clearTimeout(this.abandonTimer);
+      this.abandonTimer = null;
+    } else if (!this.abandonTimer) {
+      this.abandonTimer = setTimeout(() => this.finish(), ABANDON_MS);
+    }
   }
 
   leave(seat) {
@@ -250,8 +296,11 @@ class Match {
     seat.client = null;
     this.game.forfeit(seat.color);
     this.broadcast({ t: 'left', color: seat.color });
-    if (this.game.isOver || this.onlyBotsLeft()) this.finish();
-    else if (!this.busy) this.scheduleTurn(300);
+    if (this.game.isOver || !this.anyoneCanPlay()) this.finish();
+    else {
+      this.watchAbandoned();
+      if (!this.busy) this.scheduleTurn(300);
+    }
   }
 
   disconnected(client) {
@@ -260,17 +309,14 @@ class Match {
     seat.connected = false;
     seat.client = null;
     this.broadcast({ t: 'seat', color: seat.color, bot: seat.bot, connected: false });
-    if (this.onlyBotsLeft()) {
-      // Nobody is watching: give the absent players up to a minute to return.
-      this.clearTimer();
-      this.timer = setTimeout(() => this.finish(), 60000);
-    }
+    this.watchAbandoned();
   }
 
   finish() {
     if (this.ended) return;
     this.ended = true;
     this.clearTimer();
+    this.watchAbandoned();
     if (!this.game.isOver) this.game.endEarly();
     const table = prizeTable(this.variant, this.seats.length);
     const rewards = this.game.ranking.map((color, place) => {

@@ -79,21 +79,23 @@ JSON over one WebSocket. Every message has a `t` field.
 
 **Client → server:** `hello` (token or device id, name, avatar, frame, coins), `queue`
 (`variant`: classic | quick | team, `players`, `fee`), `cancel`, `createRoom`, `joinRoom`
-(`code`), `startRoom`, `leaveRoom`, `roll`, `move` (`pawn`), `emote` (`id`), `leave`, `ping`.
+(`code`), `startRoom`, `leaveRoom`, `roll`, `move` (`pawn`), `emote` (`id`), `leave`, `back`
+(take the seat back from a bot), `ping`.
 
-**Server → client:** `welcome`, `queued`, `cancelled`, `room`, `matchStart` (seats, your
-colour, fee, pot, full state snapshot for reconnects), `turn`, `rolled`, `moved`
+**Server → client:** `welcome` (`inMatch` when a match is still running), `queued`, `cancelled`, `room`, `matchStart` (seats, your
+colour, fee, pot, winner's `prize`, `room` for friends rooms, `resumed` when rejoining, full state), `turn`, `rolled`, `moved`
 (path, captures), `missed`, `seat` (a seat handed to a bot or back), `left`, `emote`,
 `gameOver` (ranking, rewards, balance), `error`, `pong`.
 
 The server is authoritative: it rolls the dice, validates moves, runs a 15 s turn
-timer, and hands a seat to a bot after three missed turns. Clients replay the
+timer, and hands a seat to a bot after three missed turns until the player sends `back`,
+`roll` or `move`. A match nobody is playing ends after 60 s (`ABANDON_MS`). Clients replay the
 server's `rolled` and `moved` events through the same `LudoGame` engine, so the
 board always matches the server. Reconnecting with the same token or device id resumes the
 match from the `matchStart` snapshot.
 
 Entry fees are limited to 0, 100, 250, 500, 1000, 2500, 5000 and 10000. Prize multipliers of
-the pot: 2 players 1.8× to the winner; 3 players 2.0× / 0.7×; 4 players 2.6× / 0.9×;
+the entry fee: 2 players 1.8× to the winner; 3 players 2.0× / 0.7×; 4 players 2.6× / 0.9×;
 Team 1.8× to each winner.
 
 ## Wallet: before production

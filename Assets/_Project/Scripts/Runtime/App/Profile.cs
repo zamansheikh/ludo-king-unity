@@ -46,6 +46,8 @@ namespace RoyalLudo.App
         public string eventWeek = "";
         public int eventWins;
         public bool eventClaimed;
+        /// <summary>The online match still running for this player, to rejoin after a restart.</summary>
+        public string activeMatch = "";
     }
 
     /// <summary>
@@ -105,6 +107,14 @@ namespace RoyalLudo.App
         public static void SetCoins(int coins)
         {
             Data.coins = Mathf.Max(0, coins);
+            Save();
+        }
+
+        public static void SetActiveMatch(string matchId)
+        {
+            matchId ??= "";
+            if ((Data.activeMatch ?? "") == matchId) return;
+            Data.activeMatch = matchId;
             Save();
         }
 

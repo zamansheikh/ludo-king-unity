@@ -202,10 +202,6 @@ namespace RoyalLudo.UI.Screens
                     break;
                 case "matchStart":
                     _found = true;
-                    AudioManager.Play(Sfx.Coins);
-                    Profile.SetCoins(m.coins);
-                    var setup = MatchSetup.FromServer(m, MatchMode.Online);
-                    Router.Show(() => new VsScreen(setup));
                     break;
                 case "error":
                     if (m.code == "no_coins") OnlineSetupScreen.NotEnoughCoins(Router, _fee);
@@ -276,8 +272,8 @@ namespace RoyalLudo.UI.Screens
             var vs = Ui.Frame(Root, FrameStyle.GameRed, 23f, "VS", 3f).Place(455, 691, 170, 133);
             Ui.Label(vs.transform, "VS", 70, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Text").Stretch();
             Tween.Scale(vs.transform, Vector3.one * 3f, Vector3.one, 0.45f, Ease.OutBounce);
-            var prize = Ui.Label(Root, "Prize: " + _setup.Pot.ToString("N0"), 54, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Prize").Place(90, 1088, 900, 90);
-            prize.gameObject.SetActive(_setup.Pot > 0);
+            var prize = Ui.Label(Root, "Prize: " + _setup.Prize.ToString("N0"), 54, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Prize").Place(90, 1088, 900, 90);
+            prize.gameObject.SetActive(_setup.Prize > 0);
             _count = Ui.Label(Root, "3", 80, Theme.Ivory, true, TextAnchor.MiddleCenter, "Countdown").Place(90, 1186, 900, 128);
         }
 

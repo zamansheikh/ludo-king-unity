@@ -50,6 +50,8 @@ namespace RoyalLudo.UI.Screens
         private PlayerColor _inputColor;
         private int _chosenPawn = -1;
         private bool _moveSent;
+        private bool _botHasMySeat;
+        private RectTransform _seatTaken;
         private float _turnEndsAt = -1f;
         private PlayerColor _timerColor;
         private int _lastTickSecond = -1;
@@ -57,6 +59,8 @@ namespace RoyalLudo.UI.Screens
         private int _sixes;
 
         public GameScreen(MatchSetup setup) => _setup = setup;
+
+        public bool IsOnline => _setup.IsOnline;
 
         private bool IsLocalHuman(PlayerColor c) => _setup.Seat(c)?.Kind == SeatKind.LocalHuman;
 
@@ -115,7 +119,7 @@ namespace RoyalLudo.UI.Screens
             }
             else
             {
-                var text = _setup.Pot > 0 ? "Prize: " + _setup.Pot.ToString("N0") : _setup.Mode switch
+                var text = _setup.Prize > 0 ? "Prize: " + _setup.Prize.ToString("N0") : _setup.Mode switch
                 {
                     MatchMode.VsComputer => "Vs Computer",
                     MatchMode.Local => "Local Game",
@@ -476,7 +480,8 @@ namespace RoyalLudo.UI.Screens
                         var seatColor = (PlayerColor)m.color;
                         _plates[seatColor].SetStatus(m.bot || m.connected ? "" : "Reconnecting...");
                         _plates[seatColor].SetBot(m.bot || _setup.Seat(seatColor).IsServerBot);
-                        if (m.bot && seatColor != _setup.ViewColor)
+                        if (seatColor == _setup.ViewColor) SetBotHasMySeat(m.bot);
+                        else if (m.bot)
                             Callout($"{_setup.Seat(seatColor).Name} disconnected - a bot is playing for them", FrameStyle.GameTeal, 58, 686, 964, 110, 36, 2.2f, "BotTakeover", false);
                         break;
                     case "left":
@@ -491,6 +496,10 @@ namespace RoyalLudo.UI.Screens
                         if (m.matchId == _setup.Start?.matchId && m.state != null)
                         {
                             RestoreFromServer(m.state);
+                            _awaitRoll = _awaitMove = _moveSent = false;
+                            _mainDice.SetReady(false);
+                            _pointer.gameObject.SetActive(false);
+                            SetBotHasMySeat(false);
                             _board.ClearMovable();
                             _board.Relayout(false);
                             RefreshPips();
@@ -517,9 +526,9 @@ namespace RoyalLudo.UI.Screens
             _timerColor = color;
             _lastTickSecond = -1;
             _turnEndsAt = Time.time + Mathf.Max(1, m.remaining > 0 ? m.remaining : m.seconds);
-            if (color != _setup.ViewColor)
+            if (color != _setup.ViewColor || _botHasMySeat)
             {
-                if (m.phase == (int)TurnPhase.Roll) AnnounceOther(color);
+                if (color != _setup.ViewColor && m.phase == (int)TurnPhase.Roll) AnnounceOther(color);
                 return;
             }
 
@@ -540,7 +549,7 @@ namespace RoyalLudo.UI.Screens
         private void OfferMove(PlayerColor color)
         {
             var movable = _game.CurrentMovable();
-            if (movable.Count == 0 || _moveSent) return;
+            if (movable.Count == 0 || _moveSent || _botHasMySeat) return;
             _inputColor = color;
             if (TryAutoPick(movable, out var pawn))
             {
@@ -864,6 +873,30 @@ namespace RoyalLudo.UI.Screens
             var banner = Ui.Frame(_reconnecting, FrameStyle.GameRed, 30f, "Banner").Place(200, 76, 680, 110);
             Ui.Label(banner.transform, "Reconnecting...", 46, Theme.Ivory, true, TextAnchor.MiddleCenter, "Text").Stretch();
             Tween.Pop(banner.transform);
+        }
+
+        /// <summary>After three missed turns a bot plays for us; offer the seat back.</summary>
+        private void SetBotHasMySeat(bool taken)
+        {
+            if (_botHasMySeat == taken) return;
+            _botHasMySeat = taken;
+            if (!taken)
+            {
+                if (_seatTaken != null) Object.Destroy(_seatTaken.gameObject);
+                _seatTaken = null;
+                _plates[_setup.ViewColor].SetStatus(StatusFor(_setup.ViewColor));
+                return;
+            }
+            _awaitRoll = _awaitMove = false;
+            _mainDice.SetReady(false);
+            _pointer.gameObject.SetActive(false);
+            _board.ClearMovable();
+            _seatTaken = Ui.Node(_overlay, "SeatTaken").Place(108, 560, 864, 320);
+            var panel = Ui.Frame(_seatTaken, FrameStyle.GameTeal, 30f, "Panel").Stretch();
+            panel.raycastTarget = true;
+            Ui.Label(panel.transform, "A bot is playing for you", 50, Theme.GoldLight, true, TextAnchor.MiddleCenter, "Text").Place(32, 36, 800, 90);
+            Ui.GameButton(panel.transform, "I'm back", FrameStyle.GameGreen, () => OnlineClient.Instance.TakeSeatBack(), 48).Place(152, 158, 560, 120);
+            Tween.Pop(_seatTaken);
         }
 
         private void HideReconnecting()

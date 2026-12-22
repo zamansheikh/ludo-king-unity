@@ -197,7 +197,14 @@ namespace RoyalLudo.Net
         public void Roll() => SendRaw("{\"t\":\"roll\"}");
         public void Move(int pawn) => SendRaw(JsonUtility.ToJson(new MoveMessage { pawn = pawn }));
         public void Emote(string id) => SendRaw(JsonUtility.ToJson(new EmoteMessage { id = id }));
-        public void LeaveMatch() => SendRaw("{\"t\":\"leave\"}");
+        public void LeaveMatch()
+        {
+            SendRaw("{\"t\":\"leave\"}");
+            Profile.SetActiveMatch("");
+        }
+
+        /// <summary>Take our seat back from the bot that covered missed turns.</summary>
+        public void TakeSeatBack() => SendRaw("{\"t\":\"back\"}");
 
         private void OnDestroy() => CloseSocket();
     }

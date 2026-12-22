@@ -3,6 +3,7 @@ using RoyalLudo.App;
 using RoyalLudo.Net;
 using UnityEngine;
 using RoyalLudo.UI.Screens;
+using TMPro;
 using UnityEngine.UI;
 
 namespace RoyalLudo.UI
@@ -22,27 +23,23 @@ namespace RoyalLudo.UI
         /// <summary>Lobby top bar (Figma "Player and wallet"): avatar, name, level, coins, gems, bell and menu.</summary>
         public static void TopBar(RectTransform root, ScreenRouter router)
         {
-            var bar = Ui.Panel(root, FrameStyle.Teal, "PlayerAndWallet").Place(48, 76, 984, 136);
-            var t = bar.transform;
+            var t = Ui.Node(root, "PlayerAndWallet").Place(48, 76, 984, 136);
+            Skin.Frame(t, "lobby_bar", "Bg").raycastTarget = true;
 
             var player = Ui.Node(t, "Player").Place(20, 18, 300, 100);
             var hit = Ui.Rect(player, Color.clear, "Hit").Stretch();
             hit.Tappable(() => router.Show(() => new ProfileScreen(), true));
             Ui.AvatarCircle(player, Sprites.Avatar(Profile.Data.avatar)).Place(0, 0, 100, 100);
-            var nameText = Ui.Label(player, Profile.Data.name, 40, Theme.Ivory, false, TextAnchor.MiddleLeft, "Name").Place(114, 2, 158, 48);
-            nameText.resizeTextForBestFit = true;
-            nameText.resizeTextMinSize = 22;
-            nameText.resizeTextMaxSize = 40;
-            Ui.Label(player, "Lv. " + Profile.Level, 32, Theme.GoldLight, false, TextAnchor.MiddleLeft, "Level").Place(114, 52, 180, 39);
+            Skin.Text(player, Profile.Data.name, 40, Theme.Ivory, TextAlignmentOptions.Left, "Name").Place(114, 5, 140, 48).Fit(22);
+            Skin.Text(player, "Lv. " + Profile.Level, 32, Theme.GoldLight, TextAlignmentOptions.Left, "Level").Place(114, 55, 180, 39);
 
-            var coins = Ui.CurrencyPill(t, "coin", Profile.Data.coins.ToString("N0"), () => router.Show(() => new ShopScreen(ShopScreen.Tab.Coins), true), out var coinPill);
-            coinPill.Place(293, 20, 242, 96);
-            var gems = Ui.CurrencyPill(t, "gem", Profile.Data.gems.ToString("N0"), () =>
+            var coins = TopPill(t, "coin", Profile.Data.coins.ToString("N0"), 293, 242, 18, 94, 203,
+                () => router.Show(() => new ShopScreen(ShopScreen.Tab.Coins), true));
+            var gems = TopPill(t, "gem", Profile.Data.gems.ToString("N0"), 549, 196, 15, 91, 160, () =>
             {
                 WebBridge.RequestRecharge();
                 if (!WebBridge.IsEmbedded) router.Toast("Gems are bought in the app's wallet.");
-            }, out var gemPill);
-            gemPill.Place(549, 20, 196, 96);
+            });
             void Refresh()
             {
                 if (coins == null)
@@ -56,19 +53,35 @@ namespace RoyalLudo.UI
             Profile.Changed += Refresh;
 
             var bell = Ui.Node(t, "Notifications").Place(759, 20, 96, 96);
-            var bellBg = Ui.Frame(bell, FrameStyle.TealDeep, 46f, "Bg", 2f).Stretch();
-            bellBg.Tappable(() => NotificationsPopup.Open(router));
+            Skin.Frame(bell, "lobby_chip", "Bg").Tappable(() => NotificationsPopup.Open(router));
             Ui.Image(bell, Sprites.Icon("bell")).Place(17, 17, 62, 62);
             var unread = NotificationsPopup.UnreadCount;
             var badge = Ui.Badge(bell, unread.ToString()).Place(54, -8, 48, 48);
             badge.gameObject.SetActive(unread > 0);
 
             var more = Ui.Node(t, "More").Place(869, 20, 96, 96);
-            var moreBg = Ui.Frame(more, FrameStyle.TealDeep, 46f, "Bg", 2f).Stretch();
-            moreBg.Tappable(() => LobbyMenu.Open(router));
-            // The font has no "⌄" glyph: a rotated "‹" draws the same chevron.
-            var chev = Ui.Label(more, "\u2039", 52, Theme.Ivory, true, TextAnchor.MiddleCenter, "Chevron").Stretch();
-            chev.rectTransform.localEulerAngles = new Vector3(0, 0, 90);
+            Skin.Frame(more, "lobby_chip", "Bg").Tappable(() => LobbyMenu.Open(router));
+            // Fredoka has no "\u2304" glyph: a rotated "\u2039" draws the same chevron.
+            var chev = Skin.Text(more, "\u2039", 52, Theme.Ivory, TextAlignmentOptions.Center, "Chevron");
+            chev.rectTransform.SetRect(r =>
+            {
+                r.anchorMin = Vector2.zero;
+                r.anchorMax = Vector2.one;
+                r.offsetMin = r.offsetMax = Vector2.zero;
+                r.localEulerAngles = new Vector3(0, 0, 90);
+            });
+        }
+
+        /// <summary>Figma wallet chip (96 tall): icon, amount and a green plus, at the Figma offsets.</summary>
+        private static TextMeshProUGUI TopPill(Transform parent, string icon, string amount, float x, float w,
+            float iconX, float textX, float plusX, Action onPlus)
+        {
+            var pill = Ui.Node(parent, "Pill_" + icon).Place(x, 20, w, 96);
+            Skin.Frame(pill, "lobby_chip", "Bg").Tappable(onPlus);
+            Ui.Image(pill, Sprites.Icon(icon), null, "Icon").Place(iconX, 17, 62, 62);
+            var text = Skin.Text(pill, amount, 32, Theme.Ivory, TextAlignmentOptions.Left, "Amount").Place(textX, 29, plusX - textX - 4, 39).Fit(20);
+            Skin.Text(pill, "+", 40, Theme.Hex("83F05B"), TextAlignmentOptions.Left, "Plus").Place(plusX, 24, 30, 48);
+            return text;
         }
 
         /// <summary>

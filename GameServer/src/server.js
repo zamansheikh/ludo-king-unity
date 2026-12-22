@@ -99,8 +99,8 @@ wss.on('connection', (socket) => {
       // Without a host backend the client's own balance is trusted (dev only).
       const p = token ? wallet.get(client.id) : wallet.seed(client.id, Number(msg.coins), client.name);
       p.name = client.name;
-      client.send({ t: 'welcome', playerId: client.id, coins: p.coins, gems: p.gems });
       const existing = lobby.findSeat(client.id);
+      client.send({ t: 'welcome', playerId: client.id, coins: p.coins, gems: p.gems, inMatch: !!existing });
       if (existing) existing.match.reattach(existing.seat, client);
       return;
     }
@@ -115,7 +115,7 @@ wss.on('connection', (socket) => {
       case 'startRoom': lobby.startRoom(client); break;
       case 'leaveRoom': lobby.leaveRoom(client); break;
       case 'kickGuest': lobby.kickGuest(client, msg); break;
-      case 'roll': case 'move': case 'emote': case 'leave':
+      case 'roll': case 'move': case 'emote': case 'leave': case 'back':
         if (client.match) client.match.handle(client, msg);
         break;
       default: break;

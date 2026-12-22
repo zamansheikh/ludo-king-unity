@@ -62,6 +62,7 @@ namespace RoyalLudo.Net
         public string playerId;
         public int coins;
         public int gems;
+        public bool inMatch;
 
         // queued / room / matchStart
         public int variant;
@@ -75,6 +76,9 @@ namespace RoyalLudo.Net
 
         public string matchId;
         public int pot;
+        public int prize;
+        public bool room;
+        public bool resumed;
         public SeatInfo[] seats;
         public int you;
         public int turnSeconds;

@@ -25,6 +25,7 @@ namespace RoyalLudo.App
         [SerializeField] private CanvasScaler scaler;
         [SerializeField] private RectTransform stage;
         [SerializeField] private ScreenRouter router;
+        private OnlineClient _online;
 
         private void Awake()
         {
@@ -41,14 +42,56 @@ namespace RoyalLudo.App
             FitStage();
 
             if (FindAnyObjectByType<AudioManager>() == null) AudioManager.Create(transform);
-            if (FindAnyObjectByType<OnlineClient>() == null) OnlineClient.Create(transform);
+            _online = FindAnyObjectByType<OnlineClient>();
+            if (_online == null) _online = OnlineClient.Create(transform);
             if (FindAnyObjectByType<ApiClient>() == null) ApiClient.Create(transform);
 
             if (router == null) router = stage.gameObject.GetOrAdd<ScreenRouter>();
             router.Init(stage);
             // Screen prefabs dropped into the scene for previewing are not part of the game.
             for (var i = router.ScreenLayer.childCount - 1; i >= 0; i--) Destroy(router.ScreenLayer.GetChild(i).gameObject);
+            _online.MessageReceived += OnServerMessage;
             router.Show(() => new SplashScreen());
+        }
+
+        private void OnDestroy()
+        {
+            if (_online != null) _online.MessageReceived -= OnServerMessage;
+        }
+
+        /// <summary>
+        /// Enters online matches from whichever screen is open, so a player who
+        /// restarted the game lands back at the table they were playing at.
+        /// </summary>
+        private void OnServerMessage(ServerMessage m)
+        {
+            var playing = router.Current is GameScreen game && game.IsOnline;
+            switch (m.t)
+            {
+                case "matchStart":
+                    Profile.SetActiveMatch(m.matchId);
+                    Profile.SetCoins(m.coins);
+                    if (router.Current is GameScreen) break;
+                    var setup = MatchSetup.FromServer(m);
+                    if (m.resumed)
+                    {
+                        router.Show(() => new GameScreen(setup));
+                        break;
+                    }
+                    if (setup.Mode == MatchMode.Online) AudioManager.Play(Sfx.Coins);
+                    router.Show(() => new VsScreen(setup));
+                    break;
+                case "gameOver":
+                    Profile.SetActiveMatch("");
+                    break;
+                case "welcome":
+                    if (m.inMatch || string.IsNullOrEmpty(Profile.Data.activeMatch)) break;
+                    Profile.SetActiveMatch("");
+                    if (router.Current is LobbyScreen) _online.Disconnect();
+                    if (playing || router.Current is VsScreen) router.ShowHome();
+                    router.Toast("Your match ended while you were away.");
+                    break;
+            }
         }
 
         private static void SetupCamera()

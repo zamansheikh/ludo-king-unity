@@ -244,7 +244,7 @@ namespace RoyalLudo.UI.Screens
                 var member = i < _room.members.Length ? _room.members[i] : null;
                 var sprite = member != null ? Sprites.Avatar(member.avatar) : Sprites.Avatar(1 + i * 7 % 24);
                 var ring = Ui.SeatAvatar(cell, colors[i], sprite).Place(15, 26, 164, 164);
-                if (member == null) ring.gameObject.GetOrAdd<CanvasGroup>().alpha = 0.22f;
+                ring.gameObject.GetOrAdd<CanvasGroup>().alpha = member == null ? 0.22f : 1f;
                 Ui.Label(cell, member != null ? member.name : "Waiting...", 32, Theme.Ivory, false, TextAnchor.MiddleCenter, "Name")
                     .Place(0, 206, 196, 58).resizeTextForBestFit = true;
                 if (member != null && member.id == _room.hostId)
@@ -294,11 +294,6 @@ namespace RoyalLudo.UI.Screens
                 case "kicked":
                     Router.Back();
                     Router.Info("Removed from room", "The host removed you from the room.", "OK", null, "friends");
-                    break;
-                case "matchStart":
-                    Profile.SetCoins(m.coins);
-                    var setup = MatchSetup.FromServer(m, MatchMode.Friends);
-                    Router.Show(() => new VsScreen(setup));
                     break;
                 case "error":
                     Router.Toast(m.message, 2.2f, ScreenRouter.ToastKind.Error);
