@@ -16,6 +16,7 @@ namespace RoyalLudo.Core
         private readonly int[][] _steps = new int[4][];
         private readonly bool[] _active = new bool[4];
         private readonly bool[] _left = new bool[4];
+        private readonly List<PlayerColor> _leftOrder = new List<PlayerColor>();
         private readonly List<PlayerColor> _finished = new List<PlayerColor>();
         private readonly List<PlayerColor> _ranking = new List<PlayerColor>();
 
@@ -197,7 +198,9 @@ namespace RoyalLudo.Core
         public void Forfeit(PlayerColor color)
         {
             if (!_active[(int)color] || _left[(int)color] || IsOver) return;
+            if (_finished.Contains(color)) return; // already placed: leaving changes nothing
             _left[(int)color] = true;
+            _leftOrder.Add(color);
             for (var p = 0; p < LudoRules.PawnsPerPlayer; p++) _steps[(int)color][p] = LudoRules.Yard;
 
             if (CheckGameOver()) return;
@@ -218,7 +221,9 @@ namespace RoyalLudo.Core
             _finished.Clear();
             if (finished != null) _finished.AddRange(finished);
             for (var c = 0; c < 4; c++) _left[c] = false;
-            if (left != null) foreach (var l in left) _left[(int)l] = true;
+            _leftOrder.Clear();
+            if (left != null) _leftOrder.AddRange(left);
+            foreach (var l in _leftOrder) _left[(int)l] = true;
             Current = current;
             LastRoll = lastRoll;
             SixStreak = sixStreak;
@@ -294,7 +299,7 @@ namespace RoyalLudo.Core
                     .Where(c => !_finished.Contains(c) && !_left[(int)c])
                     .OrderByDescending(Progress)
                     .ThenBy(c => (int)c));
-                _ranking.AddRange(Seats.Where(c => _left[(int)c]));
+                _ranking.AddRange(Enumerable.Reverse(_leftOrder)); // first to quit is last
             }
             Phase = TurnPhase.Over;
         }

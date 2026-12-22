@@ -38,6 +38,7 @@ class LudoGame {
     this.steps = [0, 1, 2, 3].map(() => [start, start, start, start]);
     this.active = [false, false, false, false];
     this.left = [false, false, false, false];
+    this.leftOrder = [];   // colours in the order they quit
     for (const s of this.seats) this.active[s] = true;
     this.finished = [];
     this.ranking = [];
@@ -144,7 +145,9 @@ class LudoGame {
 
   forfeit(c) {
     if (!this.active[c] || this.left[c] || this.isOver) return;
+    if (this.finished.includes(c)) return;   // already placed: leaving changes nothing
     this.left[c] = true;
+    this.leftOrder.push(c);
     for (let p = 0; p < PAWNS; p++) this.steps[c][p] = YARD;
     if (this._checkOver()) return;
     if (this.current === c) this._advance();
@@ -189,7 +192,7 @@ class LudoGame {
       const rest = this.seats
         .filter((c) => !this.finished.includes(c) && !this.left[c])
         .sort((a, b) => this.progress(b) - this.progress(a) || a - b);
-      this.ranking.push(...rest, ...this.seats.filter((c) => this.left[c]));
+      this.ranking.push(...rest, ...[...this.leftOrder].reverse());   // first to quit is last
     }
     this.phase = Phase.Over;
   }
@@ -217,7 +220,7 @@ class LudoGame {
       lastRoll: this.lastRoll,
       sixStreak: this.sixStreak,
       finished: [...this.finished],
-      left: this.left.map((l, i) => (l ? i : -1)).filter((i) => i >= 0),
+      left: [...this.leftOrder],
     };
   }
 }

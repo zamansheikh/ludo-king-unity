@@ -12,18 +12,21 @@
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
-const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const { WebSocketServer } = require('ws');
-const { Wallet } = require('./wallet');
+const { Wallet, PERIODS } = require('./wallet');
+const identity = require('./identity');
 const { Lobby, ALLOWED_FEES } = require('./lobby');
 
 const PORT = Number(process.env.PORT || 5002);
 const GAME_KEY = process.env.GAME_KEY || 'royal_ludo';
 const BUILD_DIR = path.resolve(process.env.BUILD_DIR || path.join(__dirname, '..', '..', 'Builds', 'WebGL'));
 
-const wallet = new Wallet();
+// Where players and rankings are kept; "off" keeps them in memory only.
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, '..', 'data', 'players.json');
+
+const wallet = new Wallet(DATA_FILE === 'off' ? '' : path.resolve(DATA_FILE));
 const lobby = new Lobby(wallet);
 
 const app = express();
@@ -54,8 +57,16 @@ app.get('/api/v1/ludo/config', (_req, res) => {
   res.json({ gameKey: GAME_KEY, fees: ALLOWED_FEES, turnSeconds: 15 });
 });
 
-app.get('/api/v1/ludo/leaderboard', (_req, res) => {
-  res.json({ entries: wallet.leaderboard() });
+// ?period=daily | weekly | all. The viewer is recognised by the session token, or
+// by X-Device-Id for guests, to mark their own row.
+app.get('/api/v1/ludo/leaderboard', (req, res) => {
+  const period = String(req.query.period || 'all');
+  if (!PERIODS.includes(period)) return res.status(400).json({ error: `period must be one of ${PERIODS.join(', ')}` });
+  const token = (req.headers.authorization || '').replace(/^Bearer /, '');
+  const device = req.headers['x-device-id'];
+  const viewer = token ? identity.idFromToken(token) : device ? identity.idFromDevice(device) : '';
+  res.set('Cache-Control', 'no-store');
+  res.json(wallet.leaderboard(period, viewer || ''));
 });
 
 // Sliding session: the launch token is short-lived, so the game swaps it for
@@ -63,16 +74,12 @@ app.get('/api/v1/ludo/leaderboard', (_req, res) => {
 app.post('/api/v1/games/session/extend', (req, res) => {
   const auth = req.headers.authorization || '';
   if (!auth.startsWith('Bearer ')) return res.status(401).json({ error: 'missing token' });
-  res.json({ token: auth.slice(7), expiresIn: 900 });
+  res.json({ data: { token: auth.slice(7), expiresIn: 900 } });
 });
 
 // ── WebSocket ──────────────────────────────────────────────────────────────
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
-
-function idFromToken(token) {
-  return 'u_' + crypto.createHash('sha256').update(token).digest('hex').slice(0, 16);
-}
 
 wss.on('connection', (socket) => {
   const client = {
@@ -91,14 +98,15 @@ wss.on('connection', (socket) => {
 
     if (msg.t === 'hello') {
       const token = String(msg.token || '');
-      const device = String(msg.deviceId || '').replace(/[^\w-]/g, '').slice(0, 40);
-      client.id = token ? idFromToken(token) : `d_${device || crypto.randomUUID()}`;
+      const id = token ? identity.idFromToken(token) : identity.idFromDevice(msg.deviceId);
+      if (!id) return client.error('bad_token', 'Your session has ended. Please reopen the game.');
+      client.id = id;
       client.name = String(msg.name || 'Player').slice(0, 18);
       client.avatar = Math.max(1, Math.min(24, Number(msg.avatar) || 1));
       client.frame = String(msg.frame || 'frame_gold').slice(0, 24);
       // Without a host backend the client's own balance is trusted (dev only).
-      const p = token ? wallet.get(client.id) : wallet.seed(client.id, Number(msg.coins), client.name);
-      p.name = client.name;
+      if (!token) wallet.seed(client.id, Number(msg.coins));
+      const p = wallet.describe(client.id, client.name, client.avatar);
       const existing = lobby.findSeat(client.id);
       client.send({ t: 'welcome', playerId: client.id, coins: p.coins, gems: p.gems, inMatch: !!existing });
       if (existing) existing.match.reattach(existing.seat, client);
@@ -134,7 +142,15 @@ setInterval(() => {
   }
 }, 15000);
 
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    wallet.save();
+    process.exit(0);
+  });
+}
+
 server.listen(PORT, () => {
   console.log(`Royal Ludo server on http://localhost:${PORT}  (ws: /ws, game: /${GAME_KEY}/)`);
   console.log(`Serving build from ${BUILD_DIR}${fs.existsSync(BUILD_DIR) ? '' : ' (not built yet)'}`);
+  if (!identity.verifies) console.warn('Session tokens are NOT verified. Set JWT_SECRET or JWT_PUBLIC_KEY before going live.');
 });

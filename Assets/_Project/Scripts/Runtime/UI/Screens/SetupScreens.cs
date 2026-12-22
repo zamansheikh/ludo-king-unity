@@ -203,7 +203,7 @@ namespace RoyalLudo.UI.Screens
                 case "matchStart":
                     _found = true;
                     break;
-                case "error":
+                case "error" when m.code != "bad_token":
                     if (m.code == "no_coins") OnlineSetupScreen.NotEnoughCoins(Router, _fee);
                     else Router.Info("Match cancelled", m.message, "OK", () => Router.Back(), "wifi_off");
                     break;

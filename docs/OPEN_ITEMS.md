@@ -26,8 +26,10 @@ the Figma file (pages 01–13) is built in Unity as editable prefabs under
 
 - **Friends list (Figma 11.5), Add friend, Report.** No friends service exists;
   these show a toast. The Friends screen shows the "No friends online" state.
-- **Leaderboard scopes.** Only global all-time standings exist on the server.
-  Friends / Country / Daily / Weekly show "coming soon".
+- **Leaderboard scopes.** Global rankings work (daily, weekly, all-time). Friends and
+  Country show "coming soon": they need the app's friends list and player country.
+- **Wallet.** Coins, gems and shop items aren't connected to the app's wallet yet
+  (README, section 6).
 - **Tournament** card is shown as "Coming soon".
 - **Translations.** Language choice is saved; text stays English.
 - **Server deploy.** `GameServer` changed (host can remove a guest: `kickGuest`;
@@ -48,6 +50,7 @@ the Figma file (pages 01–13) is built in Unity as editable prefabs under
 
 ## Testing still to do
 
-- Two-device online test (matchmaking, rooms, kick guest, reconnect, bot takeover).
+- Online play between two real phones (so far tested with browsers and automated players).
+- Load test, to know how many players one server can take.
 - Play a full Local (pass-the-phone) game with 3–4 humans.
-- Check inside the Flutter bottom sheet on a real phone.
+- Check inside the Flutter bottom sheet on a real phone (the README sample code hasn't been compiled).

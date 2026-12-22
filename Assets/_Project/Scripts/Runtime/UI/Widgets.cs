@@ -160,7 +160,7 @@ namespace RoyalLudo.UI
         /// Row of option buttons: ivory when idle, green when chosen (Figma "2 Players / 3 Players / 4 Players").
         /// </summary>
         public static RectTransform Choice(Transform parent, string name, string[] options, int selected, Action<int> onChange,
-            float x, float y, float w, float h, float gap = 16f, int fontSize = 36)
+            float x, float y, float w, float h, float gap = 16f, int fontSize = 36, Func<int, bool> canPick = null)
         {
             var root = Ui.Node(parent, "Choice_" + name).Place(x, y, w, h);
             var cell = (w - gap * (options.Length - 1)) / options.Length;
@@ -180,6 +180,7 @@ namespace RoyalLudo.UI
                 var index = i;
                 buttons[i] = Ui.GameButton(root, options[i], FrameStyle.GameWhite, () =>
                 {
+                    if (canPick != null && !canPick(index)) return;
                     Paint(index);
                     onChange?.Invoke(index);
                 }, fontSize, false);

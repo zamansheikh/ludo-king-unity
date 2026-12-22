@@ -365,6 +365,37 @@ namespace RoyalLudo.Tests
         }
 
         [Test]
+        public void Forfeit_AfterFinishing_KeepsThePlaceAndRanksOnce()
+        {
+            var game = new LudoGame(GameConfig.ForPlayers(3));
+            var steps = new int[16];
+            for (var i = 0; i < steps.Length; i++) steps[i] = LudoRules.Yard;
+            for (var p = 0; p < 4; p++) steps[(int)Red * 4 + p] = LudoRules.FinishStep;
+            var others = game.Seats.Where(c => c != Red).ToList();
+            game.Restore(steps, others[0], TurnPhase.Roll, 0, 0, new[] { Red }, new PlayerColor[0]);
+
+            game.Forfeit(Red);
+            Assert.IsFalse(game.IsOver);
+            game.Forfeit(others[0]);
+
+            Assert.IsTrue(game.IsOver);
+            CollectionAssert.AreEqual(new[] { Red, others[1], others[0] }, game.Ranking);
+        }
+
+        [Test]
+        public void Forfeit_FirstToQuitRanksLast()
+        {
+            var game = new LudoGame(GameConfig.ForPlayers(4));
+
+            game.Forfeit(Red);
+            game.Forfeit(Blue);
+            game.Forfeit(Green);
+
+            Assert.IsTrue(game.IsOver);
+            CollectionAssert.AreEqual(new[] { Yellow, Green, Blue, Red }, game.Ranking);
+        }
+
+        [Test]
         public void Move_WithPawnThatCannotMove_Throws()
         {
             var game = new LudoGame(GameConfig.ForPlayers(2));

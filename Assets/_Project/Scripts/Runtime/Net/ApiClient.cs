@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using RoyalLudo.App;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -10,21 +11,33 @@ namespace RoyalLudo.Net
     {
         public int rank;
         public string name;
+        public int avatar;
         public int wins;
         public int coins;
+        public bool you;
     }
 
     [Serializable]
     public sealed class LeaderboardResponse
     {
         public LeaderboardEntry[] entries;
+        /// <summary>The player's own place; rank 0 when they have no win in the period.</summary>
+        public LeaderboardEntry me;
     }
 
     [Serializable]
     internal sealed class ExtendResponse
     {
         public string token;
-        public int expiresIn;
+        public ExtendData data;
+
+        public string Fresh => !string.IsNullOrEmpty(data?.token) ? data.token : token;
+    }
+
+    [Serializable]
+    internal sealed class ExtendData
+    {
+        public string token;
     }
 
     /// <summary>
@@ -62,18 +75,22 @@ namespace RoyalLudo.Net
                 Authorize(req);
                 yield return req.SendWebRequest();
                 if (req.result != UnityWebRequest.Result.Success) continue;
-                var res = JsonUtility.FromJson<ExtendResponse>(req.downloadHandler.text);
-                if (res != null && !string.IsNullOrEmpty(res.token)) WebBridge.SetToken(res.token);
+                ExtendResponse res = null;
+                try { res = JsonUtility.FromJson<ExtendResponse>(req.downloadHandler.text); }
+                catch { /* malformed: keep the current token */ }
+                if (!string.IsNullOrEmpty(res?.Fresh)) WebBridge.SetToken(res.Fresh);
             }
         }
 
-        public void GetLeaderboard(Action<LeaderboardEntry[]> done) => StartCoroutine(GetLeaderboardRoutine(done));
+        /// <summary><paramref name="period"/> is daily, weekly or all. Hands back null when the server can't be reached.</summary>
+        public void GetLeaderboard(string period, Action<LeaderboardResponse> done) => StartCoroutine(GetLeaderboardRoutine(period, done));
 
-        private IEnumerator GetLeaderboardRoutine(Action<LeaderboardEntry[]> done)
+        private IEnumerator GetLeaderboardRoutine(string period, Action<LeaderboardResponse> done)
         {
-            using var req = UnityWebRequest.Get(WebBridge.ApiBase + "/ludo/leaderboard");
+            using var req = UnityWebRequest.Get(WebBridge.ApiBase + "/ludo/leaderboard?period=" + period);
             req.timeout = 6;
             Authorize(req);
+            if (!WebBridge.HasSession) req.SetRequestHeader("X-Device-Id", Profile.Data.deviceId);
             yield return req.SendWebRequest();
             if (req.result != UnityWebRequest.Result.Success)
             {
@@ -83,7 +100,7 @@ namespace RoyalLudo.Net
             LeaderboardResponse res = null;
             try { res = JsonUtility.FromJson<LeaderboardResponse>(req.downloadHandler.text); }
             catch { /* malformed */ }
-            done?.Invoke(res?.entries);
+            done?.Invoke(res);
         }
 
         private static void Authorize(UnityWebRequest req)

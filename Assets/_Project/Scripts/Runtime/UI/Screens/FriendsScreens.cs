@@ -219,7 +219,9 @@ namespace RoyalLudo.UI.Screens
             Ui.GameButton(Root, "Share Invite", FrameStyle.GameBlue, () =>
             {
                 WebBridge.ShareRoom(_room.code);
-                if (!WebBridge.IsEmbedded) Router.Toast("Invite sent", 2f, ScreenRouter.ToastKind.Success);
+                if (WebBridge.IsEmbedded) return;
+                WebBridge.CopyToClipboard(_room.code);
+                Router.Toast("Code copied. Send it to a friend!", 2f, ScreenRouter.ToastKind.Success);
             }, 44).Place(100, 612, 880, 116);
 
             _seats = Ui.Node(Root, "Seats").Place(0, 0, 1080, 1440);

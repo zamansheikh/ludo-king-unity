@@ -84,6 +84,10 @@ namespace RoyalLudo.App
                 case "gameOver":
                     Profile.SetActiveMatch("");
                     break;
+                case "error" when m.code == "bad_token":
+                    _online.Disconnect();
+                    router.Info("Session ended", m.message, "Close", WebBridge.RequestClose, "wifi_off");
+                    break;
                 case "welcome":
                     if (m.inMatch || string.IsNullOrEmpty(Profile.Data.activeMatch)) break;
                     Profile.SetActiveMatch("");

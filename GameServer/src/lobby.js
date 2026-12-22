@@ -45,12 +45,34 @@ class Lobby {
     return true;
   }
 
-  /** True while the player is in a running match; their client is sent back to it on connect. */
-  inMatch(client) { return !!client.match && !client.match.ended; }
+  /** True while the player is in a running match. A second window is moved to that match. */
+  inMatch(client) {
+    const existing = this.findSeat(client.id);
+    if (existing && existing.seat.client !== client) existing.match.reattach(existing.seat, client);
+    return !!existing;
+  }
+
+  /** The same player in a second window replaces the first, so nobody plays (and pays) twice. */
+  replaceOther(client) {
+    const same = (c) => c !== client && c.id === client.id;
+    for (const q of [...this.queues.values()]) {
+      for (const c of q.clients.filter(same)) {
+        this.cancel(c);
+        c.error('replaced', 'You started a search in another window.');
+      }
+    }
+    for (const room of [...this.rooms.values()]) {
+      for (const c of room.members.filter(same)) {
+        this.leaveRoom(c);
+        c.send({ t: 'kicked', code: room.code });
+      }
+    }
+  }
 
   // ── Matchmaking ─────────────────────────────────────────────────────────
   queue(client, msg) {
     if (this.inMatch(client)) return;
+    this.replaceOther(client);
     this.removeEverywhere(client);
     const variant = normaliseVariant(msg.variant);
     const players = normalisePlayers(variant, msg.players);
@@ -109,6 +131,7 @@ class Lobby {
 
   createRoom(client, msg) {
     if (this.inMatch(client)) return;
+    this.replaceOther(client);
     this.removeEverywhere(client);
     const variant = normaliseVariant(msg.variant);
     const players = normalisePlayers(variant, msg.players);
@@ -122,6 +145,7 @@ class Lobby {
 
   joinRoom(client, msg) {
     if (this.inMatch(client)) return;
+    this.replaceOther(client);
     const code = String(msg.code || '').trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) return client.error('no_room', 'No room with that code.');
@@ -196,7 +220,7 @@ class Lobby {
   /** Find a running match this player id belongs to (reconnects). */
   findSeat(id) {
     for (const m of this.matches) {
-      const seat = m.seats.find((s) => s.id === id && !m.game.left[s.color]);
+      const seat = m.seats.find((s) => s.id === id && !s.gone);
       if (seat && !m.ended) return { match: m, seat };
     }
     return null;

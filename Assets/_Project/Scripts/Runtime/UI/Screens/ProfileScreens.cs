@@ -282,33 +282,43 @@ namespace RoyalLudo.UI.Screens
     {
         private static readonly string[] Scopes = { "Friends", "Country", "Global" };
         private static readonly string[] Periods = { "Daily", "Weekly", "All-time" };
+        private static readonly string[] PeriodKeys = { "daily", "weekly", "all" };
+        private static readonly string[] EmptyTexts = { "No wins yet today", "No wins yet this week", "No wins yet" };
         private RectTransform _board;
         private Text _status;
+        private int _period = 2;
+        private int _request;
 
         public override void Build()
         {
             Widgets.Header(Root, Router, "Leaderboard");
-            Widgets.Choice(Root, "Scope", Scopes, 2, i =>
+            Widgets.Choice(Root, "Scope", Scopes, 2, null, 100, 446, 880, 96, 12, 35, i =>
             {
                 if (i != 2) Router.Toast(Scopes[i] + " rankings are coming soon.", 2f);
-            }, 100, 446, 880, 96, 12, 35);
-            Widgets.Choice(Root, "Period", Periods, 2, i =>
+                return i == 2;
+            });
+            Widgets.Choice(Root, "Period", Periods, _period, i =>
             {
-                if (i != 2) Router.Toast(Periods[i] + " rankings are coming soon.", 2f);
+                _period = i;
+                Refresh();
             }, 100, 558, 880, 96, 12, 35);
             _board = Ui.Node(Root, "Board").Place(0, 0, 1080, 1440);
             _status = Ui.Label(Root, "Loading...", 34, Theme.Ivory, false, TextAnchor.MiddleCenter, "Status");
-            _status.Place(90, 820, 900, 60);
+            _status.Place(90, 820, 900, 120);
         }
 
-        public override void OnShow()
+        public override void OnShow() => Refresh();
+
+        private void Refresh()
         {
-            if (ApiClient.Instance == null)
+            Ui.Clear(_board);
+            _status.text = "Loading...";
+            // Answers can arrive out of order when tabs are tapped quickly.
+            var request = ++_request;
+            ApiClient.Instance.GetLeaderboard(PeriodKeys[_period], res =>
             {
-                Fill(null);
-                return;
-            }
-            ApiClient.Instance.GetLeaderboard(Fill);
+                if (request == _request && Router.Current == this) Fill(res);
+            });
         }
 
         private static readonly (float x, float top, float h, FrameStyle style)[] Steps =
@@ -320,13 +330,16 @@ namespace RoyalLudo.UI.Screens
 
         private static readonly PlayerColor[] Rings = { PlayerColor.Green, PlayerColor.Red, PlayerColor.Blue };
 
-        private void Fill(LeaderboardEntry[] entries)
+        private void Fill(LeaderboardResponse res)
         {
-            if (Router.Current != this) return;
-            Ui.Clear(_board);
-            var list = entries != null && entries.Length > 0 ? entries.ToList() : OfflineBoard();
-            _status.text = "";
-            for (var i = 0; i < Mathf.Min(3, list.Count); i++)
+            if (res?.entries == null)
+            {
+                _status.text = "Can't load the rankings right now.\nTap a tab to try again.";
+                return;
+            }
+            var list = res.entries;
+            _status.text = list.Length > 0 ? "" : EmptyTexts[_period] + "\nWin an online match to take first place!";
+            for (var i = 0; i < Mathf.Min(3, list.Length); i++)
             {
                 var e = list[i];
                 var s = Steps[i];
@@ -338,32 +351,20 @@ namespace RoyalLudo.UI.Screens
                 Ui.Label(block.transform, e.wins.ToString("N0"), 38, Theme.Ivory, false, TextAnchor.MiddleCenter, "Wins").Place(0, 108, 278, 50);
                 Ui.SeatAvatar(_board, Rings[i], AvatarFor(e), "Avatar" + (i + 1)).Place(s.x + 66, s.top - 102, 146, 146);
             }
-            if (list.Count > 3) Row(list[3], 1056, 116, 92, "Fourth");
-            var mine = list.FirstOrDefault(e => e.name == Profile.Data.name);
-            if (mine != null && mine.rank > 4) Row(mine, 1198, 124, 100, "You", true);
+            if (list.Length > 3) Row(list[3], 1056, 116, 92, "Fourth");
+            if (res.me != null && res.me.rank > 4) Row(res.me, 1198, 124, 100, "You");
         }
 
-        private void Row(LeaderboardEntry e, float y, float h, float avatar, string name, bool you = false)
+        private void Row(LeaderboardEntry e, float y, float h, float avatar, string name)
         {
             var row = Ui.Frame(_board, FrameStyle.GameTeal, 30f, name).Place(96, y, 888, h);
             Ui.AvatarCircle(row.transform, AvatarFor(e), "Avatar").Place(16, 12, avatar, avatar);
             var x = 32 + avatar + 16;
-            Ui.Label(row.transform, $"{e.rank}   {(you ? "You" : e.name)}", 36, Theme.Ivory, false, TextAnchor.MiddleLeft, "Name").Place(x, 8, 690, 63);
-            Ui.Label(row.transform, $"{e.wins:N0} wins", 30, Theme.GoldLight, false, TextAnchor.MiddleLeft, "Wins").Place(x, h - 60, 666, 50);
+            Ui.Label(row.transform, $"{e.rank}   {(e.you ? "You" : e.name)}", 36, Theme.Ivory, false, TextAnchor.MiddleLeft, "Name").Place(x, 8, 690, 63);
+            Ui.Label(row.transform, $"{e.wins:N0} {(e.wins == 1 ? "win" : "wins")}", 30, Theme.GoldLight, false, TextAnchor.MiddleLeft, "Wins").Place(x, h - 60, 666, 50);
         }
 
-        private static Sprite AvatarFor(LeaderboardEntry e) =>
-            Sprites.Avatar(e.name == Profile.Data.name ? Profile.Data.avatar : 1 + (e.name.GetHashCode() & 0x7fffffff) % 24);
-
-        private static List<LeaderboardEntry> OfflineBoard()
-        {
-            var names = new[] { "Maharani", "Sultan", "Rajkumar", "Begum", "Nawab", "Thakur", "Devi", "Raja", "Mirza", "Shehzadi", "Peshwa", "Rana" };
-            var list = names.Select((n, i) => new LeaderboardEntry { name = n, wins = 420 - i * 31, coins = 980000 - i * 71000 }).ToList();
-            list.Add(new LeaderboardEntry { name = Profile.Data.name, wins = Profile.Data.wins, coins = Profile.Data.coins });
-            list = list.OrderByDescending(e => e.wins).ThenByDescending(e => e.coins).ToList();
-            for (var i = 0; i < list.Count; i++) list[i].rank = i + 1;
-            return list;
-        }
+        private static Sprite AvatarFor(LeaderboardEntry e) => Sprites.Avatar(Mathf.Clamp(e.avatar, 1, 24));
     }
 
     /// <summary>Daily Rewards (Figma 11.4): a week of coins with a chest on day 7.</summary>

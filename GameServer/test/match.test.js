@@ -19,7 +19,7 @@ function test(name, fn) { cases.push({ name, fn }); }
 
 function startServer() {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, PORT: String(PORT), QUEUE_FILL_MS: '500' };
+    const env = { ...process.env, DATA_FILE: 'off', PORT: String(PORT), QUEUE_FILL_MS: '500' };
     const child = spawn(process.execPath, ['src/server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     let settled = false;

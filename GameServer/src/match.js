@@ -1,6 +1,6 @@
 'use strict';
 
-const { LudoGame, Variant, Phase, seatsFor } = require('./ludoEngine');
+const { LudoGame, Variant, Phase, partner, seatsFor } = require('./ludoEngine');
 const bot = require('./botBrain');
 const names = require('./botNames');
 
@@ -53,6 +53,7 @@ class Match {
     this.abandonTimer = null;
     this.timer = null;
     this.deadline = 0;
+    this.missedTurn = -1;   // the last turn counted as missed
     this.ended = false;
     for (const s of this.seats) if (s.client) s.client.match = this;
   }
@@ -165,7 +166,9 @@ class Match {
 
   autoAct(seat, timedOut) {
     if (this.ended || this.game.current !== seat.color) return;
-    if (timedOut && !seat.bot) {
+    // Not rolling and then not picking a pawn is still one missed turn.
+    if (timedOut && !seat.bot && this.missedTurn !== this.game.turnNumber) {
+      this.missedTurn = this.game.turnNumber;
       seat.missed++;
       this.broadcast({ t: 'missed', color: seat.color, missed: seat.missed });
       if (seat.missed >= MAX_MISSED_TURNS) {
@@ -273,7 +276,7 @@ class Match {
 
   /** People still in the game, including those away or idle who may come back. */
   playersIn() {
-    return this.seats.filter((s) => s.human && !this.game.finished.includes(s.color) && !this.game.left[s.color]);
+    return this.seats.filter((s) => s.human && !s.quit && !this.game.finished.includes(s.color));
   }
 
   anyoneCanPlay() { return this.playersIn().length > 0; }
@@ -292,10 +295,24 @@ class Match {
   leave(seat) {
     if (this.ended) return;
     seat.connected = false;
+    seat.gone = true;
+    seat.quit = !this.game.finished.includes(seat.color);   // leaving after being placed costs nothing
     if (seat.client) seat.client.match = null;
     seat.client = null;
-    this.game.forfeit(seat.color);
-    this.broadcast({ t: 'left', color: seat.color });
+    const mate = this.variant === Variant.Team ? this.seatByColor(partner(seat.color)) : null;
+    if (mate && seat.quit && mate.human && !mate.quit) {
+      // A bot plays on for the partner, who could not win with half a team.
+      seat.bot = true;
+      this.broadcast({ t: 'seat', color: seat.color, bot: true, connected: false });
+    } else {
+      // Nobody is left on a team once its last player quits, so the other team wins.
+      const out = mate && seat.quit ? [seat, mate] : [seat];
+      for (const s of out) {
+        this.game.forfeit(s.color);
+        this.broadcast({ t: 'left', color: s.color });
+      }
+      if (out.length > 1) return this.finish();
+    }
     if (this.game.isOver || !this.anyoneCanPlay()) this.finish();
     else {
       this.watchAbandoned();
@@ -321,9 +338,12 @@ class Match {
     const table = prizeTable(this.variant, this.seats.length);
     const rewards = this.game.ranking.map((color, place) => {
       const seat = this.seatByColor(color);
-      const coins = Math.round((table[place] || 0) * this.fee);
+      const quit = !!(seat && seat.quit);   // quitting gives up the prize
+      const coins = quit ? 0 : Math.round((table[place] || 0) * this.fee);
       if (coins > 0 && seat && !seat.id.startsWith('bot-')) this.wallet.adjust(seat.id, coins);
-      if (seat && !seat.id.startsWith('bot-')) this.wallet.recordGame(seat.id, place === 0 || (this.variant === Variant.Team && place < 2));
+      if (seat && !seat.id.startsWith('bot-')) {
+        this.wallet.recordGame(seat.id, !quit && (place === 0 || (this.variant === Variant.Team && place < 2)));
+      }
       return { color, coins };
     });
     for (const s of this.seats) {

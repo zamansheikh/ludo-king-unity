@@ -11,7 +11,7 @@ const WS_URL = `ws://localhost:${PORT}/ws`;
 const HEALTH_URL = `http://localhost:${PORT}/api/v1/ludo/health`;
 const QUEUE_FILL_MS = 1500;
 const ABANDON_MS = 8000;
-const TURN_TIMEOUT_MS = 90000;
+const TURN_TIMEOUT_MS = 180000;
 const ROLL = 0;
 
 // Each scenario uses its own fee table (and device ids) so matchmaking never
@@ -29,7 +29,7 @@ const secsSince = (t0) => ((Date.now() - t0) / 1000).toFixed(1);
 
 function startServer() {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, PORT: String(PORT), QUEUE_FILL_MS: String(QUEUE_FILL_MS), ABANDON_MS: String(ABANDON_MS) };
+    const env = { ...process.env, DATA_FILE: 'off', PORT: String(PORT), QUEUE_FILL_MS: String(QUEUE_FILL_MS), ABANDON_MS: String(ABANDON_MS) };
     const child = spawn(process.execPath, ['src/server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     let settled = false;

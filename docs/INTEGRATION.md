@@ -1,4 +1,6 @@
-# Royal Ludo: Flutter integration
+# Royal Ludo: technical reference
+
+Start with the [README](../README.md) for the Flutter guide, deployment and go-live checklist.
 
 Royal Ludo ships as a Unity **WebGL** build that the Flutter app opens in a
 WebView inside a bottom sheet covering about 60% of the screen. The layout matches
@@ -40,11 +42,10 @@ The output goes to `Builds/WebGL`. The server serves it at `/royal_ludo/`.
 cd GameServer
 npm install
 npm start            # http://localhost:5002/royal_ludo/
-npm test             # engine + match tests
+npm test             # rules, match, rejoin, leaderboard and online tests
 ```
 
-Environment variables: `PORT` (default 5002) and `QUEUE_FILL_MS` (how long the
-matchmaker waits before filling empty seats with bots, default 8000).
+Environment variables are listed in the [README](../README.md#4-deploy-the-server).
 
 ## URL parameters
 
@@ -56,7 +57,8 @@ matchmaker waits before filling empty seats with bots, default 8000).
 | `host` | Any value marks the game as embedded even without a token. | none |
 
 The token is refreshed every 10 minutes with `POST {api}/games/session/extend`
-(`Authorization: Bearer <token>`); a `token` field in the response replaces it.
+(`Authorization: Bearer <token>`); `data.token` (or a top-level `token`) in the response replaces it.
+The player id is taken from the token's user id claim, so it stays the same when the token changes.
 
 ## Messages to the host
 
@@ -85,7 +87,7 @@ JSON over one WebSocket. Every message has a `t` field.
 **Server → client:** `welcome` (`inMatch` when a match is still running), `queued`, `cancelled`, `room`, `matchStart` (seats, your
 colour, fee, pot, winner's `prize`, `room` for friends rooms, `resumed` when rejoining, full state), `turn`, `rolled`, `moved`
 (path, captures), `missed`, `seat` (a seat handed to a bot or back), `left`, `emote`,
-`gameOver` (ranking, rewards, balance), `error`, `pong`.
+`gameOver` (ranking, rewards, balance), `error` (`bad_token` when the session is not valid), `pong`.
 
 The server is authoritative: it rolls the dice, validates moves, runs a 15 s turn
 timer, and hands a seat to a bot after three missed turns until the player sends `back`,
@@ -96,14 +98,16 @@ match from the `matchStart` snapshot.
 
 Entry fees are limited to 0, 100, 250, 500, 1000, 2500, 5000 and 10000. Prize multipliers of
 the entry fee: 2 players 1.8× to the winner; 3 players 2.0× / 0.7×; 4 players 2.6× / 0.9×;
-Team 1.8× to each winner.
+Team 1.8× to each winner. Players who quit get no prize and rank below everyone who stayed;
+the first to quit is last. In Team, a bot plays on for the partner; when both have quit, the other
+team wins.
 
 ## Wallet: before production
 
-The bundled server keeps balances **in memory**, and for guests (no token) it
+The bundled server keeps its own balances (saved with the rankings in `DATA_FILE`), and for guests (no token) it
 trusts the coin balance the client reports in `hello`. That is fine for
-development but not for real money or real coins. For production, replace
-`GameServer/src/wallet.js` with calls to the app backend:
+development but not for real money or real coins. For production, replace the balance
+methods (`get`, `adjust`) in `GameServer/src/wallet.js` with calls to the app backend:
 
 1. On `hello`, look up the player's balance by token.
 2. On `matchStart`, debit the entry fee through the backend.

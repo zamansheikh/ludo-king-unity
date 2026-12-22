@@ -107,9 +107,12 @@ namespace RoyalLudo.Net
         /// <summary>Ask the host to open its wallet / recharge screen.</summary>
         public static void RequestRecharge() => Post("recharge");
 
-        /// <summary>Ask the host to share a room invite through the phone's share sheet.</summary>
-        public static void ShareRoom(string code) =>
-            PostJson("{\"type\":\"share\",\"text\":\"Join my Royal Ludo table! Room code: " + code + "\",\"code\":\"" + code + "\"}");
+        /// <summary>Ask the host to share an invite through the phone's share sheet; an empty code is a general invite.</summary>
+        public static void ShareRoom(string code)
+        {
+            var text = string.IsNullOrEmpty(code) ? "Come and play Royal Ludo with me!" : "Join my Royal Ludo table! Room code: " + code;
+            PostJson("{\"type\":\"share\",\"text\":\"" + text + "\",\"code\":\"" + code + "\"}");
+        }
 
         public static void CopyToClipboard(string text)
         {
