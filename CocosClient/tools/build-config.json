@@ -1,0 +1,11 @@
+{
+  "platform": "web-mobile",
+  "name": "royal-ludo",
+  "outputName": "web-mobile",
+  "buildPath": "project://build",
+  "startScene": "e13b6e76-0748-4fb5-b46b-fc285840b7d3",
+  "debug": false,
+  "md5Cache": true,
+  "sourceMaps": false,
+  "mainBundleCompressionType": "merge_dep"
+}

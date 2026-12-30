@@ -3,11 +3,14 @@
 An online Ludo game for 2, 3 or 4 players (Classic, Quick and 2v2 Team), made to open
 inside a Flutter app as a bottom sheet.
 
-It has two parts, and both must come from the same version of this repository:
+It has two parts, a game page and a game server, and both must come from the same version of this repository.
+The game page comes in two versions with the same screens, rules and Flutter messages. **Pick one:** they use the
+same server and page address, and players on either one meet at the same tables.
 
 | Part | What it is | Where |
 | --- | --- | --- |
-| **Game** | Unity WebGL build (web page) | `Builds/WebGL` (built, not stored in git) |
+| **Game, Unity version** | Unity WebGL build (web page) | `Builds/WebGL` (built, not stored in git) |
+| **Game, small version** | The same game made in Cocos Creator: 6.1 MB in total, about 2 MB before the lobby opens | `CocosClient/` ([its guide](CocosClient/README.md)) |
 | **Game server** | Node.js server: matchmaking, rooms, dice, bots, leaderboard. It also serves the game page. | `GameServer/` |
 
 ```
@@ -213,7 +216,8 @@ token, the game shows "Session expired" and asks them to reopen it.
 ## 4. Deploy the server
 
 One machine or container with Node 18+ is enough. Copy `GameServer/` and `Builds/WebGL/` to it, keeping the
-same folder layout (or set `BUILD_DIR`), then:
+same folder layout (or set `BUILD_DIR`). For the small version, copy `CocosClient/build/web-mobile` instead and point
+`BUILD_DIR` at it. Then:
 
 ```
 cd GameServer
@@ -315,7 +319,7 @@ To connect it, replace `get` and `adjust` in `GameServer/src/wallet.js` with cal
 
 | Problem | Likely cause |
 | --- | --- |
-| Blank sheet or endless loading | `Builds/WebGL` is missing on the server, or plain `http` is blocked (section 2) |
+| Blank sheet or endless loading | The game build is missing on the server or `BUILD_DIR` is wrong, or plain `http` is blocked (section 2) |
 | The game opens but can't go online | The proxy doesn't pass WebSocket upgrades (section 4), or `ws` is wrong |
 | "Session expired" straight away | The key doesn't match the one that signed the token, or the token has expired |
 | "Session expired" after a while | `/games/session/extend` doesn't return a new token |
@@ -326,6 +330,7 @@ To connect it, replace `get` and `adjust` in `GameServer/src/wallet.js` with cal
 ## For developers
 
 - **Build the game:** open the project in Unity 6000.3.24f1 and choose **Royal Ludo → Build WebGL**.
+- **Build the small version:** open `CocosClient` in Cocos Creator 3.8.8, see [its guide](CocosClient/README.md#build).
 - **Server tests:** `npm test` in `GameServer`. **Rules tests:** Unity Test Runner → EditMode.
 - **Project layout and live-match protocol:** [docs/INTEGRATION.md](docs/INTEGRATION.md)
 - **Known gaps:** [docs/OPEN_ITEMS.md](docs/OPEN_ITEMS.md)

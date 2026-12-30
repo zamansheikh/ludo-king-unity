@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Royal Ludo</title>
+  <meta name="viewport" content="width=device-width,height=device-height,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,shrink-to-fit=yes">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="icon" href="data:,">
+  <link rel="preload" as="image" href="loader/loading_bg.webp">
+  <link rel="stylesheet" type="text/css" href="<%= cssUrl %>">
+  <style>
+    html, body {
+      margin: 0; padding: 0; height: 100%; overflow: hidden; touch-action: none; overscroll-behavior: none;
+      /* Transparent, so the host app shows through wherever the game doesn't draw. */
+      background: transparent;
+    }
+    #GameDiv, #loader { position: absolute; overflow: hidden; }
+    #GameDiv { margin: 0 !important; }
+    #GameCanvas { background: transparent; }
+
+    /* Loading screen (Figma 1.1). Positions are design pixels on the 1080x1440
+       stage; fit() sets --u to the size of one of them. */
+    @font-face {
+      font-family: "Fredoka Loader"; font-weight: 600;
+      src: url("loader/fredoka-semibold.woff") format("woff");
+    }
+    #loader {
+      --u: 0.5px;
+      z-index: 10;
+      background: #0b2a2c url("loader/loading_bg.webp") center / cover no-repeat;
+      border-radius: calc(48 * var(--u)) calc(48 * var(--u)) 0 0;
+      transition: opacity 0.4s ease;
+    }
+    #loader.hidden { opacity: 0; pointer-events: none; }
+    #loader > * { position: absolute; box-sizing: border-box; }
+    .handle {
+      left: calc(480 * var(--u)); top: calc(24 * var(--u));
+      width: calc(120 * var(--u)); height: calc(12 * var(--u));
+      border-radius: calc(6 * var(--u)); background: #fff6e0;
+    }
+    .logo {
+      left: calc(192 * var(--u)); top: calc(94 * var(--u));
+      width: calc(696 * var(--u)); height: calc(494 * var(--u));
+    }
+    .panel, .bar-fill {
+      border: calc(4 * var(--u)) solid #f5c542;
+      background-origin: border-box; background-clip: border-box;
+      box-shadow:
+        inset 0 calc(5 * var(--u)) calc(6 * var(--u)) calc(-4 * var(--u)) rgba(255, 255, 255, 0.43),
+        0 calc(8 * var(--u)) calc(4 * var(--u)) rgba(0, 22, 21, 0.88);
+    }
+    .panel {
+      left: calc(150 * var(--u)); top: calc(1220 * var(--u));
+      width: calc(780 * var(--u)); height: calc(152 * var(--u));
+      border-radius: calc(70 * var(--u));
+      background-image: linear-gradient(180deg, #e5273d 34%, #890922 100%);
+    }
+    .pct {
+      left: calc(150 * var(--u)); top: calc(1247 * var(--u)); width: calc(780 * var(--u));
+      color: #fff6e0; text-align: center; white-space: nowrap;
+      font: 600 calc(40 * var(--u)) / calc(48 * var(--u)) "Fredoka Loader", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    .bar, .bar-fill {
+      left: calc(220 * var(--u)); top: calc(1309 * var(--u));
+      height: calc(36 * var(--u)); border-radius: calc(18 * var(--u));
+    }
+    .bar { width: calc(640 * var(--u)); background: #063337; }
+    .bar-fill {
+      --p: 0;
+      width: calc((36 + 604 * var(--p)) * var(--u));
+      background-image: linear-gradient(180deg, #ffea79 34%, #f49d07 100%);
+      transition: width 0.2s ease;
+    }
+  </style>
+</head>
+<body>
+  <div id="GameDiv">
+    <div id="Cocos3dGameContainer">
+      <canvas id="GameCanvas" oncontextmenu="event.preventDefault()" tabindex="99"></canvas>
+    </div>
+  </div>
+
+  <div id="loader">
+    <div class="handle"></div>
+    <img class="logo" src="loader/logo.webp" alt="Royal Ludo">
+    <div class="panel"></div>
+    <div class="pct" id="pct">Loading... 0%</div>
+    <div class="bar"></div>
+    <div class="bar-fill" id="bar-fill"></div>
+  </div>
+
+  <script>
+    (function () {
+      // The game is one 1080x1440 stage that sits on the bottom edge of the page.
+      // The game's box takes only the height it needs, so whatever is left above
+      // stays transparent and shows the host app. On a page too short for that
+      // shape the width shrinks instead. The loading screen uses the same box.
+      var ASPECT = 1440 / 1080;
+      var game = document.getElementById('GameDiv');
+      var loader = document.getElementById('loader');
+      var fill = document.getElementById('bar-fill');
+      var pct = document.getElementById('pct');
+
+      function fit() {
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+        var w = Math.min(vw, vh / ASPECT);
+        var h = w * ASPECT;
+        [game, loader].forEach(function (el) {
+          el.style.left = (vw - w) / 2 + 'px';
+          el.style.top = vh - h + 'px';
+          el.style.width = w + 'px';
+          el.style.height = h + 'px';
+        });
+        loader.style.setProperty('--u', w / 1080 + 'px');
+      }
+      fit();
+      window.addEventListener('resize', fit);
+      window.addEventListener('orientationchange', fit);
+
+      // While the engine downloads there is nothing to count, so the bar eases
+      // towards ENGINE_SHARE; then the game reports its own progress.
+      var ENGINE_SHARE = 0.4;
+      var shown = 0;
+      var finished = false;
+      function show(p) {
+        if (finished || p <= shown) return;
+        shown = p;
+        fill.style.setProperty('--p', p);
+        pct.textContent = 'Loading... ' + Math.round(p * 100) + '%';
+      }
+      function fail() {
+        if (finished) return;
+        finished = true;
+        clearInterval(timer);
+        pct.textContent = 'Failed to load. Please retry.';
+      }
+      var timer = setInterval(function () { show(shown + (ENGINE_SHARE - shown) * 0.06); }, 100);
+      window.addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') fail(); }, true);
+
+      window.royalLudoLoader = {
+        progress: function (p) {
+          clearInterval(timer);
+          show(ENGINE_SHARE + (1 - ENGINE_SHARE) * p);
+        },
+        done: function () {
+          finished = true;
+          loader.classList.add('hidden');
+          setTimeout(function () { loader.remove(); }, 450);
+        }
+      };
+    })();
+  </script>
+  <%- include(cocosTemplate, {}) %>
+</body>
+</html>

@@ -1,0 +1,37 @@
+<%- include(versionCheckTemplate, { version: '1.0.0'}) %>
+let cc;
+export class Application {
+    constructor () {
+        this.settingsPath = '<%= settingsJsonPath %>';
+        this.showFPS = <%= showFPS %>;
+    }
+    
+    init (engine) {
+        cc = engine;
+        cc.game.onPostBaseInitDelegate.add(this.onPostInitBase.bind(this));
+        cc.game.onPostSubsystemInitDelegate.add(this.onPostSystemInit.bind(this));
+    }
+
+    onPostInitBase () {
+        // cc.settings.overrideSettings('assets', 'server', '');
+        // do custom logic
+    }
+
+    onPostSystemInit () {
+        // do custom logic
+    }
+
+    start () {
+        return cc.game.init({
+            debugMode: <%= debugMode %> ? cc.DebugMode.INFO : cc.DebugMode.ERROR,
+            settingsPath: this.settingsPath,
+            overrideSettings: {
+                // The page gives the game its own box instead of the whole window.
+                screen: { exactFitScreen: false },
+                // The page has its own loading screen.
+                splashScreen: { totalTime: 0 },
+                profiling: { showFPS: this.showFPS },
+            },
+        }).then(() => cc.game.run());
+    }
+}

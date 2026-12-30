@@ -1,0 +1,8 @@
+# These files are small, so they are stored in git itself and need no Git LFS.
+* text=auto eol=lf
+*.png binary -filter
+*.jpg binary -filter
+*.webp binary -filter
+*.mp3 binary -filter
+*.ttf binary -filter
+*.wav binary -filter
